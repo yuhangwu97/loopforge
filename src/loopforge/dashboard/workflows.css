@@ -93,3 +93,34 @@
 .wf-lane small { grid-column:1/-1; font-size:12px; }
 .wf-lane button { padding:8px; }
 .wf-lane button:last-of-type { font-size:16px; }
+.agent-layout { display:grid; grid-template-columns:minmax(240px,35%) minmax(0,1fr); background:white; min-height:540px; }
+.agent-directory { padding:28px; background:#f7f9fc; border-right:1px solid #dfe4ec; }
+.agent-directory .wf-heading, #wf-role-form .wf-heading { color:#506182; margin-bottom:4px; }
+#wf-roles { display:grid; gap:9px; margin-top:18px; }
+#wf-roles button { display:grid; text-align:left; gap:6px; border:1px solid transparent; padding:16px; background:none; cursor:pointer; border-radius:7px; color:#192541; overflow-wrap:anywhere; }
+#wf-roles button:hover { background:#eff4ff; }
+#wf-roles button[aria-pressed=true] { background:#eaf1ff; border-color:#c4d8ff; box-shadow:inset 3px 0 #3266d9; }
+#wf-roles small,#wf-role-form p,#wf-policy { font-size:12px; color:#596780; line-height:1.55; }
+#wf-role-form { display:grid; gap:17px; padding:28px 34px; max-width:710px; align-content:start; }
+#wf-role-form label { display:grid; gap:7px; color:#506182; font-size:12px; font-weight:550; }
+#wf-role-form .input { min-width:0; width:100%; height:auto; font:13px/1.55 var(--font); padding:9px; }
+#wf-role-form textarea { resize:vertical; }
+.agent-actions,.wf-rework { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+.wf-rework { padding:0 28px 18px; align-items:end; }
+.wf-rework label { width:min(250px,100%); }
+#wf-attempt-label { width:105px; }
+#wf-policy { padding:6px 0; }
+.wf-icon.report { background:#e8edf9; color:#405ea5; }
+.wf-evidence { margin:12px 0; padding:12px 15px; background:#f8fafd; border:1px solid #dde5ef; border-radius:7px; }
+.wf-evidence summary { cursor:pointer; overflow-wrap:anywhere; }
+.wf-evidence details { margin-top:10px; }
+.wf-evidence summary span { font-size:12px; color:#64748b; margin-left:10px; }
+.wf-md { padding:14px; background:white; line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere; }
+@media(max-width:800px) {
+  .agent-layout { grid-template-columns:minmax(0,1fr); }
+  #wf-role-form,.agent-directory { padding:18px; }
+  #wf-roles { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .wf-rework { padding:0 14px 14px; }
+  .sidebar-nav { flex-wrap:wrap; }
+  .sidebar { flex-shrink:0; }
+}

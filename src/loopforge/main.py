@@ -22,7 +22,7 @@ def serve(
     """Start LoopForge as a background service (FastAPI + worker)."""
     import uvicorn
 
-    console.print("[bold green]LoopForge v0.1.0[/]")
+    console.print("[bold green]LoopForge v0.2.0[/]")
     console.print(f"  API:  http://{host}:{port}")
     console.print(f"  Docs: http://{host}:{port}/docs")
     console.print(f"  Health: http://{host}:{port}/health")
@@ -97,9 +97,18 @@ def workflow(
     def report(text: str):
         console.print(text, markup=False, highlight=False)
 
-    def confirm(diff: str) -> bool:
+    def confirm(diff: str, can_rework: bool = False) -> bool | str:
         report(diff)
         try:
+            if can_rework:
+                choice = (
+                    typer.prompt("Apply, request rework or reject? [y/r/N]", default="n")
+                    .strip()
+                    .lower()
+                )
+                if choice == "r":
+                    return typer.prompt("Feedback").strip()[:2000]
+                return choice in ("y", "yes")
             return typer.confirm(
                 "Apply these verified changes to the original project?", default=False
             )
@@ -114,7 +123,17 @@ def workflow(
             report(f"Valid workflow: {spec.name} · {len(spec.steps)} steps")
             return
         db.init_db()
-        state = asyncio.run(execute(spec, target, resume, confirm, report, tuple(include or ())))
+        state = asyncio.run(
+            execute(
+                spec,
+                target,
+                resume,
+                confirm,
+                report,
+                tuple(include or ()),
+                confirm_rework=lambda diff: confirm(diff, True),
+            )
+        )
     except (OSError, ValueError, yaml.YAMLError) as exc:
         raise typer.BadParameter(str(exc)) from exc
     for error in state.errors:
@@ -216,6 +235,52 @@ def worker(
         f"--queues={queues}",
     ]
     celery_app.worker_main(argv)
+
+
+@app.command()
+def artifacts(
+    run_id: str,
+    name: str = typer.Option("", "--name", help="Print the content of one named output"),
+):
+    """List or read workflow artifacts from the local database."""
+    from loopforge import db
+
+    db.init_db()
+    state = db.load_loop(run_id)
+    if not state or state.config.strategy != "workflow":
+        raise typer.BadParameter("Workflow run not found")
+    items = state.config.metadata.get("artifacts", {})
+    if name:
+        if name not in items:
+            raise typer.BadParameter("Unknown artifact. Omit --name to list outputs.")
+        typer.echo(items[name]["content"], nl=False)
+        return
+    for path, item in items.items():
+        typer.echo(f"{path}  {item['size']} bytes  {item['producer']}  {item['sha256']}")
+
+
+@app.command()
+def mcp(
+    target: Annotated[
+        Path, typer.Option("--target", exists=True, file_okay=False, help="Fixed Git project root")
+    ],
+    workflows: Annotated[
+        Path,
+        typer.Option("--workflows", exists=True, file_okay=False, help="Trusted YAML directory"),
+    ],
+    port: Annotated[int, typer.Option("--port", min=1, max=65535)] = 8848,
+    sandbox: bool = typer.Option(False, "--sandbox", help="Force Docker for all catalog checks"),
+):
+    """Serve MCP over stdio, using a local LoopForge API for execution and approvals."""
+    import yaml
+
+    from loopforge.mcp_server import create_server
+
+    try:
+        server = create_server(target, workflows, port, sandbox)
+    except (ValueError, OSError, yaml.YAMLError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    server.run(transport="stdio")
 
 
 @app.command()

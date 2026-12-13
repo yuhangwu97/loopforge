@@ -100,6 +100,7 @@ class ActionStep(BaseModel):
 
 
 class ReviewRequest(BaseModel):
+    can_rework: bool = False
     id: str = Field(default_factory=new_id)
     goal: str
     diff: str
@@ -110,6 +111,7 @@ class ReviewRequest(BaseModel):
 class ReviewDecision(BaseModel):
     id: str
     approve: bool = Field(strict=True)
+    feedback: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 class RoundResult(BaseModel):

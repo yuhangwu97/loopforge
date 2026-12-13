@@ -1,0 +1,10 @@
+version: 1
+name: Check and hand off
+sandbox: true
+steps:
+  - name: Collect runtime
+    command: python --version > runtime.txt
+    outputs: [runtime.txt]
+  - name: Verify report
+    inputs: [runtime.txt]
+    command: grep Python runtime.txt

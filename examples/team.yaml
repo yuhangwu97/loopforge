@@ -1,0 +1,34 @@
+version: 1
+name: Agent team
+timeout: 120
+sandbox: true
+agents:
+  architect:
+    model: claude-code
+    instructions: Identify the failing behavior and propose a minimal fix. Keep it brief.
+  developer:
+    model: codex
+    instructions: Preserve public APIs and tests. Edit the implementation only.
+  reviewer:
+    model: claude-code
+    instructions: Check correctness and regressions. Reject weakened tests.
+rework:
+  target: Repair
+  max_attempts: 2
+steps:
+  - name: Plan
+    agent: architect
+    prompt: Write a short Markdown plan based on the implementation and tests.
+    output: plan.md
+  - name: Repair
+    agent: developer
+    strategy: fix
+    inputs: [plan.md]
+    evaluation: python -m pytest -q -x
+    max_rounds: 3
+  - name: Verify
+    command: python -m pytest -q > tests.txt 2>&1 || { cat tests.txt; exit 1; }
+    outputs: [tests.txt]
+  - name: Review
+    review_agent: reviewer
+    inputs: [plan.md, tests.txt]

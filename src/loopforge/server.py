@@ -39,7 +39,7 @@ app = FastAPI(
     lifespan=lifespan,
     title="LoopForge",
     description="AI-powered engineering loop engine",
-    version="0.1.0",
+    version="0.2.0",
 )
 
 
@@ -55,7 +55,7 @@ app.mount(
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "0.1.0"}
+    return {"status": "ok", "version": "0.2.0"}
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────
@@ -74,7 +74,7 @@ def dashboard():
 @app.get("/api/v1/strategies")
 async def get_strategies() -> list[StrategyInfo]:
     return [
-        StrategyInfo(name=s["name"], description=s["description"], version="0.1.0")
+        StrategyInfo(name=s["name"], description=s["description"], version="0.2.0")
         for s in list_strategies()
     ]
 

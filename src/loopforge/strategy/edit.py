@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from loopforge.context import source_context
 from loopforge.models import ActionStep, LoopState, TargetSpec
 from loopforge.strategy.base import ActionPlan, ActionResult, BaseStrategy
 
@@ -22,7 +23,7 @@ class Check:
     output: str
 
 
-async def check(state: LoopState) -> Check:
+async def check(state: LoopState, *, outputs: dict[str, str] | None = None) -> Check:
     cfg = state.config
     if not cfg.target.path.strip():
         raise ValueError("An explicit target is required")
@@ -32,8 +33,9 @@ async def check(state: LoopState) -> Check:
     if cfg.constraints.sandbox:
         from loopforge.sandbox import docker_check
 
+        args = (path, cfg.constraints.evaluation, cfg.constraints.timeout_per_round)
         return Check(
-            *await docker_check(path, cfg.constraints.evaluation, cfg.constraints.timeout_per_round)
+            *await (docker_check(*args, outputs=outputs) if outputs else docker_check(*args))
         )
     proc = await asyncio.create_subprocess_shell(
         cfg.constraints.evaluation,
@@ -159,8 +161,21 @@ class EditStrategy(BaseStrategy):
 
     @staticmethod
     def _prompt(state: LoopState, context: str) -> str:
-        goal = state.config.metadata.get("goal")
-        return f"Task: {goal}\n\n{context}" if goal else context
+        meta = state.config.metadata
+        feedback = meta.get("feedback")
+        return "\n\n".join(
+            part
+            for part in (
+                meta.get("instructions"),
+                f"Task: {meta['goal']}" if meta.get("goal") else "",
+                f"Revise the current patch to address this feedback even if checks pass: {feedback}"
+                if feedback
+                else "",
+                meta.get("inputs"),
+                context,
+            )
+            if part
+        )
 
     async def _precheck(self, state: LoopState) -> str:
         self.edit = self.verified = None
@@ -214,45 +229,16 @@ class EditStrategy(BaseStrategy):
             match(r"REPLACE:\s*<<<[ \t]*\n(.*?)\n[ \t]*>>>"),
         )
 
-    def _read_target_files(self, target: TargetSpec) -> str:
-        if not target.path:
-            return ""
-        root = Path(target.path).resolve(strict=True)
-        if root.is_file():
-            with root.open(errors="replace") as f:
-                return f"=== {root.name} ===\n{f.read(8000)}"
-        extensions = {
-            ".py",
-            ".js",
-            ".ts",
-            ".go",
-            ".rs",
-            ".java",
-            ".c",
-            ".cpp",
-            ".h",
-            ".sql",
-            ".yaml",
-            ".yml",
-            ".json",
-            ".toml",
-        }
-        if self.name == "generate":
-            extensions.update({".md", ".txt"})
-        text = ""
-        for directory, dirs, files in os.walk(root):
-            dirs[:] = sorted(
-                d
-                for d in dirs
-                if not d.startswith(".")
-                and d not in {"node_modules", "venv", "target", "__pycache__", "dist"}
-            )
-            for name in sorted(files):
-                path = Path(directory) / name
-                if path.suffix not in extensions or path.is_symlink() or not path.is_file():
-                    continue
-                with path.open(errors="replace") as f:
-                    text += f"=== {path.relative_to(root)} ===\n{f.read(8000)}\n\n"
-                if len(text) >= 8000:
-                    return text[:8000]
-        return text
+    def _read_target_files(self, target: TargetSpec, state: LoopState) -> str:
+        meta = state.config.metadata
+        evidence = "\n".join(
+            [
+                meta.get("feedback", ""),
+                meta.get("goal") or "",
+                self.baseline.output,
+                meta.get("inputs", ""),
+            ]
+        )
+        return source_context(
+            Path(target.path), evidence, meta.get("files", []), generate=self.name == "generate"
+        )

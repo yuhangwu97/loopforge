@@ -9,6 +9,8 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from loopforge.artifacts import read_archive, validate_path
+
 IMAGE = "loopforge-sandbox:local"
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache"}
 MAX_SOURCE = 160 * 1024 * 1024
@@ -78,14 +80,28 @@ async def _read(proc):
         if len(output) > MAX_OUTPUT:
             raise RuntimeError("Docker check output exceeded 2 MiB")
     await proc.wait()
-    return output.decode(errors="replace").strip()
+    return bytes(output)
 
 
-async def docker_check(path: Path, command: str, timeout: int) -> tuple[int, str]:
+async def docker_check(
+    path: Path, command: str, timeout: int, *, outputs: dict[str, str] | None = None
+) -> tuple[int, str]:
     name = "loopforge-check-" + uuid.uuid4().hex
     image = os.environ.get("LOOPFORGE_SANDBOX_IMAGE", IMAGE)
     if not image or image.startswith("-") or any(ch.isspace() for ch in image):
         raise ValueError("Invalid LOOPFORGE_SANDBOX_IMAGE")
+    marker = uuid.uuid4().hex
+    script = "mkdir work && cd work && tar -xf - || exit 125; "
+    if outputs:
+        for filename in outputs:
+            validate_path(filename)
+        # Keep the check unprivileged. Only parse requested regular tar members in memory.
+        script += (
+            '/bin/sh -c "$1" || exit $?; shift; '
+            f'printf %s {marker}; tar --no-recursion -cf - -- "$@" || exit 125'
+        )
+    else:
+        script += 'exec /bin/sh -c "$1"'
     args = [
         "docker",
         "run",
@@ -109,9 +125,10 @@ async def docker_check(path: Path, command: str, timeout: int) -> tuple[int, str
         "--entrypoint=/bin/sh",
         image,
         "-c",
-        'mkdir work && cd work && tar -xf - || exit 125; exec /bin/sh -c "$1"',
+        script,
         "loopforge",
         command,
+        *(outputs or {}),
     ]
     with await asyncio.to_thread(_archive, path) as source:
         try:
@@ -139,6 +156,12 @@ async def docker_check(path: Path, command: str, timeout: int) -> tuple[int, str
             finally:
                 await _remove(name)
             raise
+    if outputs and proc.returncode == 0:
+        output, sep, archive = output.partition(marker.encode())
+        if not sep:
+            raise RuntimeError("Missing Docker output archive")
+        outputs.update(read_archive(archive, list(outputs)))
+    output = output.decode(errors="replace").strip()
     if proc.returncode in (125, 126, 127, 137) or proc.returncode < 0:
         raise RuntimeError(
             f"Docker check failed (exit {proc.returncode}, image {image}): {output[:500]}"

@@ -56,7 +56,7 @@ class GenerateStrategy(EditStrategy):
 
         # Run evaluation to see current state
         output = await self._precheck(state)
-        spec_files = self._read_target_files(target)
+        spec_files = self._read_target_files(target, state)
 
         ctx = f"""Evaluation command: `{eval_cmd}`
 
@@ -64,7 +64,7 @@ class GenerateStrategy(EditStrategy):
 {output[:4000]}
 
 --- SPEC / TEST FILES ---
-{spec_files[:8000]}
+{spec_files}
 
 Round {state.current_round} of {state.config.constraints.max_rounds}
 Current best score: {state.best_score}

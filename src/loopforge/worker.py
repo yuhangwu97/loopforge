@@ -21,7 +21,7 @@ class LoopWorker:
         self._engines: dict[str, LoopEngine] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._queues: dict[str, asyncio.Queue] = {}
-        self._pending: dict[str, asyncio.Future[bool]] = {}
+        self._pending: dict[str, asyncio.Future[bool | str]] = {}
         self._use_celery: bool | None = None
 
     @property
@@ -69,7 +69,7 @@ class LoopWorker:
         """Run the loop in this process (fallback mode)."""
         loop_id = engine.state.id
 
-        async def wait_for_review(request: ReviewRequest) -> bool:
+        async def wait_for_review(request: ReviewRequest) -> bool | str:
             future = asyncio.get_running_loop().create_future()
             self._pending[loop_id] = future
             try:
@@ -96,7 +96,16 @@ class LoopWorker:
             or state.pending_review.id != decision.id
         ):
             return False
-        pending.set_result(decision.approve)
+        if decision.feedback is not None:
+            if (
+                decision.approve
+                or not state.pending_review.can_rework
+                or not decision.feedback.strip()
+            ):
+                return False
+            pending.set_result(decision.feedback.strip())
+        else:
+            pending.set_result(decision.approve)
         return True
 
     async def _run_loop(self, engine: LoopEngine, loop_id: str):

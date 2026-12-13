@@ -63,7 +63,7 @@ class ReviewStrategy(EditStrategy):
 
         # Run lint/check tools first
         output = await self._precheck(state)
-        files = self._read_target_files(target)
+        files = self._read_target_files(target, state)
 
         # Count issues from tool output
         tool_issues = self._count_tool_issues(output)
@@ -74,7 +74,7 @@ class ReviewStrategy(EditStrategy):
 {output[:4000]}
 
 --- SOURCE CODE ---
-{files[:8000]}
+{files}
 
 Tool-reported issues: {tool_issues}
 Previously found: {self._total_issues_found}

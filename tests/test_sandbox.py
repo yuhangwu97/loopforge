@@ -111,3 +111,14 @@ async def test_docker_example_runs_nested_steps_in_clean_copies(tmp_path, docker
     assert [r.exit_code for r in state.rounds] == [0, 1, 0, 1]
     assert "otherwise" in state.rounds[2].plan
     assert not (project / "sandbox-only").exists()
+
+
+async def test_capture_declared_docker_output_without_host_mount(tmp_path, docker):
+    outputs = {"report.txt": ""}
+    result = await docker_check(
+        tmp_path, "echo ready; echo evidence > report.txt", 10, outputs=outputs
+    )
+    assert result == (0, "ready") and outputs["report.txt"] == "evidence\n"
+    assert not (tmp_path / "report.txt").exists()
+    with pytest.raises(ValueError, match="link"):
+        await docker_check(tmp_path, "ln -s /etc/passwd report.txt", 10, outputs=outputs)

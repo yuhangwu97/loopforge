@@ -62,7 +62,7 @@ class RefactorStrategy(EditStrategy):
         if self._baseline_complexity is None:
             self._baseline_complexity = complexity
 
-        files = self._read_target_files(target)
+        files = self._read_target_files(target, state)
 
         status = f"Complexity score: {complexity}"
         if self._baseline_complexity:
@@ -77,7 +77,7 @@ class RefactorStrategy(EditStrategy):
 {status}
 
 --- SOURCE FILES ---
-{files[:8000]}
+{files}
 
 Previous rounds: {len(state.rounds)}
 Best score: {state.best_score}

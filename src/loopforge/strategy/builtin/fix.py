@@ -55,21 +55,23 @@ class FixStrategy(EditStrategy):
 
         errors = await self._precheck(state)
 
-        if self.baseline.code == 0:
+        if self.baseline.code == 0 and not (
+            state.current_round == 1 and state.config.metadata.get("feedback")
+        ):
             return ActionPlan(
                 goal="No errors detected — all checks pass.",
                 steps=[],
                 reasoning="Evaluation command returned clean output.",
             )
 
-        files = self._read_target_files(target)
+        files = self._read_target_files(target, state)
         ctx = f"""Evaluation command: `{eval_cmd}` (exit {self.baseline.code})
 
 --- ERRORS ---
 {errors[:6000]}
 
 --- FILES ---
-{files[:8000]}
+{files}
 
 Previous rounds: {len(state.rounds)}
 Best score: {state.best_score}

@@ -75,7 +75,7 @@ class OptimizeStrategy(EditStrategy):
         else:
             perf_line = "No numeric metric found in benchmark output."
 
-        files = self._read_target_files(target)
+        files = self._read_target_files(target, state)
 
         ctx = f"""Benchmark command: `{eval_cmd}`
 
@@ -85,7 +85,7 @@ class OptimizeStrategy(EditStrategy):
 {perf_line}
 
 --- SOURCE FILES ---
-{files[:8000]}
+{files}
 
 Previous rounds: {len(state.rounds)}
 Best score: {state.best_score}

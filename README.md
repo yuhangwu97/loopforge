@@ -1,19 +1,20 @@
 <h1 align="center">LoopForge</h1>
 <p align="center"><strong>用测试驱动 AI 修复，在写回项目之前检查每一处改动</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-blue" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="Version 0.2.0">
   <img src="https://img.shields.io/badge/python-3.10+-green" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-MIT-brightgreen" alt="MIT License">
 </p>
 
 LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
 
-**[安装与试跑](#免-key-试跑) · [示例索引](#示例索引) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
+**[安装与试跑](#免-key-试跑) · [示例索引](#示例索引) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
 
 ## 先选运行方式
 
 | 我想做什么 | 从这里开始 | 什么时候修改原项目 |
 |---|---|---|
+| 在 Codex 或 Claude Code 里直接运行工作流 | [本地 MCP Server](#mcp-server) | 涉及写回时在 Dashboard 人工确认 |
 | 看一次失败、审批和复查 | `loopforge demo` | 只修改临时示例，结束后清理 |
 | 对一个目录反复跑同一条测试命令 | [`loopforge run --review`](#运行自己的项目) | 每轮批准后直接写入，省略 `--review` 时自动写入 |
 | 在 Git 项目上编排多步检查和修复 | [`loopforge workflow`](#隔离工作流) | 在副本中运行，有差异才请求一次最终确认 |
@@ -51,6 +52,8 @@ loopforge demo
 
 | 工作流 | 会执行什么 | 需要准备什么 |
 |---|---|---|
+| [team.yaml](examples/team.yaml) | 方案、修复、验证、独立评审和限次返工 | 两个已登录的 CLI、Docker 镜像、pytest 项目 |
+| [artifacts.yaml](examples/artifacts.yaml) | 两个离线检查容器之间传递版本报告 | Docker 镜像、Git 项目，无需模型 |
 | [check.yaml](examples/check.yaml) | 编译 LoopForge 源码、运行核心测试 | 本仓库及 `.[dev]`，无需模型 |
 | [parallel.yaml](examples/parallel.yaml) | 并行编译和测试，按目录选择测试命令，按需检查 TOML | Docker 镜像、可用 pytest 的 Python 项目，无需模型 |
 | [codex-claude.yaml](examples/codex-claude.yaml) | Codex 修复、完整 pytest、Claude Code 独立评审 | 两个已登录的 CLI 和本机项目依赖 |
@@ -58,6 +61,93 @@ loopforge demo
 | [parallel-repair.yaml](examples/parallel-repair.yaml) | Codex 修复与编译并行，合并后跑 pytest，再交给 Claude Code | 两个已登录的 CLI、带项目依赖的 Docker 镜像 |
 
 只想检查配置时可以直接运行 `loopforge workflow examples/parallel-repair.yaml --validate`。校验通过只表示 YAML 的字段、类型和步骤组合有效，实际运行仍需检查项目路径、工具、镜像和登录状态。
+
+## 多 Agent 协作
+
+[Agent team 示例](examples/team.yaml) 将方案、实现、测试和评审拆为四步。角色配置和步骤一起写在 YAML 里，团队成员拿到文件后可以复用。模型负责生成方案和代码建议，检查命令负责验证结果，最后由人决定是否写回。
+
+```bash
+# 在本仓库根目录执行，先准备 Docker 检查镜像和已登录的两个 CLI
+loopforge workflow examples/team.yaml --validate
+loopforge workflow examples/team.yaml --target "$PROJECT"
+```
+
+| 步骤 | 执行方式 | 产物与后续用途 |
+|---|---|---|
+| Plan | Claude Code 读取代码和测试，输出简短修复计划 | `plan.md` 传给开发和评审 |
+| Repair | Codex 读取计划，结合 pytest 的失败信息修改实现 | 补丁保留在隔离副本中 |
+| Verify | Docker 在新副本中运行完整测试 | `tests.txt` 传给独立评审 |
+| Review | Claude Code 查看累计差异、原始计划和测试报告 | 通过后等待人工确认。拒绝时带理由返回 Repair |
+
+### 创建和复用角色
+
+![Agents 角色管理页，配置执行器、职责和源码范围](docs/agents.png)
+
+1. 打开 [Agents](http://127.0.0.1:8848/#agents)。内置架构师、开发者、评审员、测试员、文档和性能优化六个模板。选中模板后点击 **Duplicate**，也可以从 **+ New role** 开始。
+2. 设置 **Role ID**、执行器、职责和可选的源码范围。ID 使用英文字母开头，后续允许字母、数字、下划线或短横线，总长不超过 48 个字符。
+3. 点击 **Save role** 保存到当前浏览器。回到 **Workflows**，在 **+ Agent**、**+ Report** 或 **+ Review** 的 **Agent role** 中选用。角色配置随工作流一起导出，可用 Git 管理。
+4. 选用角色时复制一份配置到当前工作流。编辑当前工作流已引用的角色会更新该工作流的副本，其他已保存工作流保持原样。删除角色前先解除当前步骤的引用。
+
+![Agent team 工作流中的角色、产物与返工上限](docs/team.png)
+
+```yaml
+version: 1
+name: Plan and fix
+agents:
+  planner:
+    model: claude-code
+    instructions: List the failing behavior and a minimal fix.
+  developer:
+    model: codex
+    instructions: Preserve public APIs and do not weaken tests.
+    files: [src, tests]
+rework:
+  target: Repair
+  max_attempts: 2
+steps:
+  - name: Plan
+    agent: planner
+    prompt: Write a concise plan in Markdown.
+    output: plan.md
+  - name: Repair
+    agent: developer
+    strategy: fix
+    inputs: [plan.md]
+    evaluation: python -m pytest -q -x
+  - name: Review
+    review_model: claude-code
+    inputs: [plan.md]
+```
+
+**控制源码上下文**　角色或单个 Agent、Report 步骤的 `files` 可以列相对路径、目录及文件模式，例如 `[src/parser.py, "tests/*.py"]`。上例适用于包含 `src` 或 `tests` 的仓库。步骤中非空的 `files` 优先于角色设置，显式范围没有匹配文件会报错。`files` 只控制源码摘录，检查输出、输入产物和写入权限另行处理。独立评审只接收差异及明确列出的产物。
+
+**覆盖模型**　单个步骤可以用 `model` 覆盖所选角色的模型，评审步骤使用 `review_agent` 引用角色、`review_model` 覆盖模型。角色职责与步骤目标一起传给模型。没有使用角色的旧版工作流仍可运行。
+
+### 节点产物
+
+先用 Docker 运行一个无需模型的例子。第一步把 Python 版本写入 `runtime.txt`，第二步在新容器里读取并验证它。
+
+```bash
+loopforge workflow examples/artifacts.yaml --target "$PROJECT"
+# 把首行打印的工作流 ID 填入下面的变量
+RUN_ID="替换为工作流 ID"
+loopforge artifacts "$RUN_ID"
+loopforge artifacts "$RUN_ID" --name runtime.txt
+```
+
+- **生成**　Check 的 `outputs` 列出命令应生成的新文件。Report 的 `output` 是单个产物名，保存模型返回的文本。请用独立的产物路径，避免与项目文件重名。
+- **传递**　下游步骤通过 `inputs` 显式选择。Check 和 Branch 在临时副本内按同名路径获得文件，Agent、Report 和 Review 把产物作为输入文本。其他未声明的临时文件会被丢弃。
+- **并行**　通道各自读取起始产物。同组通道都成功后再合并，不能在两条通道生成同名输出。某一步失败时不保存它的部分输出，之前已完成的顶层步骤产物仍可用于续跑。
+- **查看**　在 **Tasks** 详情展开 **Artifacts**，可查看文本、Markdown、JSON、差异和隔离的 HTML 预览，或点 **Download**。API 详情的 `config.metadata.artifacts` 保存正文、来源、字节数和 SHA-256。删除任务前先导出需要保留的报告。
+- **限制**　仅支持 UTF-8 文本，单个产物上限 128 KiB，当前工作流合计 1 MiB。使用非隐藏相对路径，不允许路径穿越或符号链接。报告不会自动写回目标项目。请勿把密钥、完整环境或敏感日志作为产物传入模型。
+
+### 评审打回与人工返工
+
+在编辑器的 **Send rejected patches back to** 选择包含代码修改的顶层步骤，或在 YAML 顶层填写 `rework.target`。`max_attempts` 限制额外返工次数，可设 1 到 5，默认 2。独立评审与人工打回共用次数。未配置 `rework` 时，评审拒绝将结束工作流。
+
+- **自动返工**　评审明确拒绝后，保留当前补丁，将拒绝理由传给指定步骤。即便测试已通过，`fix` 也会重新考虑反馈。目标步骤和后续步骤重新执行，相关旧产物失效。若退回并行组，整组重新执行。
+- **人工返工**　最终确认时点击 **Request rework** 并填写意见，或在终端输入 `r`。批准输入 `y`，直接回车拒绝并结束。每次返工都会记录原因和返工前的差异，可在任务详情的 **Reworks** 查看。
+- **停止条件**　没有生成修订补丁、返工次数耗尽或人工放弃时，不会写回。明确拒绝的旧补丁不能通过 `--resume` 反复送审。网络故障、命令失败等可恢复错误仍按[失败步骤重试](#从失败步骤重试)处理。
 
 ## 运行自己的项目
 
@@ -99,7 +189,7 @@ loopforge run --strategy fix --target "$PROJECT" \
 
 - `--review` 或网页 **Review each diff before writing** 让人逐轮批准单任务的修改。
 - `strategy: review` 会让模型提出代码修改，适用于希望它修复检查问题的情况。
-- `review_model` 是工作流末尾的独立评审。模型只看合并差异，返回结论和理由。评审通过后仍需人确认写回。
+- `review_model` 是工作流末尾的独立评审。模型查看合并差异和显式输入产物，返回结论和理由。评审通过后仍需人确认写回。
 
 ## 可视化工作流
 
@@ -120,7 +210,7 @@ loopforge run --strategy fix --target "$PROJECT" \
 - **+ Agent** 添加一个迭代步骤，设置策略、目标、执行器和检查命令。**+ Check** 添加一条必须通过的命令。拖拽步骤或用上下箭头调整顺序。
 - **+ Branch** 进入 Then 或 Otherwise 路径。**+ Parallel** 在各通道的 **Edit steps** 内编排子步骤，点 **← Back** 返回父级。**+ Review** 只能放在最外层最后。
 - **Save** 按名称保存到当前浏览器，本地模板不保存仓库路径和额外文件列表。**YAML → Download** 可导出给团队，导入使用 **YAML → Open file → Apply YAML**。共享前检查命令和提示词里是否包含凭据。
-- 要复用仓库里的完整示例，直接导入对应的 YAML。内置模板 **Repair and review**、**Local checks** 和 **Parallel Python checks** 也可以作为起点。
+- 要复用仓库里的完整示例，直接导入对应的 YAML。内置模板 **Repair and review**、**Local checks**、**Parallel Python checks** 和 **Agent team** 也可以作为起点。
 
 ## Codex 和 Claude Code
 
@@ -154,7 +244,7 @@ loopforge run --strategy fix --target "$PROJECT" --model claude-code \
 loopforge workflow examples/codex-claude.yaml --target "$PROJECT"
 ```
 
-CLI 在空临时目录中启动，通过标准输入接收提示、源码片段和检查结果。内置策略对目录按排序读取支持的源码文件，拼接的源码上下文最多约 8,000 个字符。大仓库优先让检查命令输出具体失败位置。每轮最多提出一个文件的修改，由 LoopForge 解析和写入。CLI 失败或超时不会自动切换到另一个模型。
+CLI 在空临时目录中启动，通过标准输入接收提示、源码片段和检查结果。目录模式优先选取错误堆栈和目标描述中提及的文件，并尽量截取报错行附近的代码。目录源码摘录上限为 24,000 个字符，单文件目标上限为 8,000 个字符。大仓库优先让检查命令输出具体失败位置。每轮最多提出一个文件的修改，由 LoopForge 解析和写入。CLI 失败或超时不会自动切换到另一个模型。
 
 > 测试本来就通过时，`fix` 跳过模型。最终没有差异时，独立评审也会跳过。一次 `done · 0 tokens` 的成功检查不足以验证两个 CLI 都已登录。
 
@@ -229,11 +319,12 @@ steps:
 | 层级或步骤 | 必填字段 | 选填字段与约束 |
 |---|---|---|
 | 顶层 | `version: 1`、`name`、非空 `steps` | `timeout` 是单条检查命令的时限，默认 300 秒，至少 1 秒。`sandbox` 默认 `false` |
-| Agent | `name`、`strategy`、`evaluation` | `goal`、`model`、`max_rounds`（默认 5）、`threshold`（默认 0.9） |
-| Check | `name`、`command` | 命令成功才能继续，非零退出码终止本次执行 |
+| Report | `name`、`prompt`、`output` | 用 `agent` 或 `model` 生成文本产物，可选 `inputs`、`files` |
+| Agent | `name`、`strategy`、`evaluation` | `agent`、`inputs`、`files`、`goal`、`model`、`max_rounds`（默认 5）、`threshold`（默认 0.9） |
+| Check | `name`、`command` | 可设 `inputs` 和 `outputs`，非零退出码终止本次执行 |
 | Branch | `name`、`condition`、非空 `then` | `otherwise` 默认空数组。条件退出码决定唯一路径 |
 | Parallel | `name`、`parallel` | 每条通道有 `name` 和非空 `steps`。`concurrency` 默认 2。含 Agent 时必须填写 `verify` |
-| Review | `name`、`review_model` | 只能放在最外层最后。评审拒绝、返回格式错误或调用失败都会阻止写回 |
+| Review | `name`、`review_model` 或 `review_agent` | 只能放在最外层最后。支持 `inputs`，明确拒绝可按 `rework` 配置返工 |
 
 每个步骤只填写一种类型的字段。同一序列内步骤名唯一，同组通道名唯一。重复 YAML 键、未知字段和空白字符串会被拒绝。命令如 `true`、`false`、`exit 1` 建议写成带引号的字符串，避免 YAML 自动转换类型。
 
@@ -321,7 +412,7 @@ loopforge workflow examples/parallel-repair.yaml --target "$PROJECT"
 | CLI | `loopforge workflow FILE --sandbox` 可强制开启，单任务使用 `loopforge run ... --sandbox` |
 | API | 工作流设置 `workflow.sandbox`，单任务设置 `config.constraints.sandbox` |
 
-**容器里运行什么**　分支条件、普通检查、内置策略初检与复查、合并验证各用一个新容器。源码通过标准输入传入，命令在 `/tmp/work` 运行。容器内的文件改动不会带到下一条命令。缺少 Docker、镜像不存在或超时时会失败，不自动拉取镜像或降级到宿主机。
+**容器里运行什么**　分支条件、普通检查、内置策略初检与复查、合并验证各用一个新容器。源码通过标准输入传入，命令在 `/tmp/work` 运行。只有声明的文本产物可以传递到下游，其他文件改动随容器丢弃。缺少 Docker、镜像不存在或超时时会失败，不自动拉取镜像或降级到宿主机。
 
 **宿主机上保留什么**　LoopForge 在宿主机调用模型、解析补丁、管理副本和写回文件。模型仍可能收到源码片段和检查输出。单任务指定文件时只归档该文件，指定目录时可能包含未跟踪文件。工作流归档当前步骤副本。归档跳过符号链接、`.git`、`.env*`、常见虚拟环境、`node_modules` 和默认运行数据库。请先检查是否还有其他敏感文件。
 
@@ -367,8 +458,8 @@ loopforge workflow examples/parallel-repair.yaml --target "$PROJECT" --resume "$
 ### 工作区边界
 
 1. **读取输入**　目标必须是已有提交的 Git 仓库根目录。只支持普通文件，遇到符号链接、子模块、缺失的跟踪文件或未解决的合并冲突会停止。
-2. **逐步执行**　每一步从新副本开始，只重放已保留的模型补丁。`.git`、未跟踪的依赖目录和上一步产生的缓存不会复制。宿主机检查直接修改受检文件会导致该步骤失败。依赖应安装在启动环境或 Docker 镜像中。
-3. **核对差异**　修改已有文件时 `SEARCH` 必须唯一匹配。独立评审只接收最终差异。没有差异时跳过评审和写回。终端发起的任务在原终端确认，网页发起的任务在任务详情确认。
+2. **逐步执行**　每一步从新副本开始，重放已保留的模型补丁，按需加载输入产物。`.git`、未跟踪的依赖目录和上一步产生的缓存不会复制。宿主机检查直接修改受检文件会导致该步骤失败。依赖应安装在启动环境或 Docker 镜像中。
+3. **核对差异**　修改已有文件时 `SEARCH` 必须唯一匹配。独立评审接收最终差异和所选输入产物。没有差异时跳过评审和写回。终端发起的任务在原终端确认，网页发起的任务在任务详情确认。
 4. **写回**　批准后再次核对原项目。未跟踪的同名文件不会被覆盖。多文件写回中途失败时，尝试逐一撤销已写入的文件并报告回滚冲突。LoopForge 不会自动执行 Git 暂存、提交或推送。
 
 宿主机模式下，临时副本只隔离工作文件。绝对路径、网络请求和对外部服务的操作仍然使用本机权限。审批和回滚无法撤销这些副作用。
@@ -411,6 +502,75 @@ loopforge serve --host 127.0.0.1 --port 8848
 - 默认本机使用 asyncio。服务检测到可用 Redis 时，普通免审批后台任务会派发给 Celery。此时还需另开终端启动 `loopforge worker --concurrency 2`，并确保服务与 worker 访问同一个数据库、项目目录和运行环境。
 - 网页工作流、演示和需要审批的任务在 API 进程中运行。工作流的 `concurrency` 控制组内并发，与 Celery worker 的并发数相互独立。
 - 已落盘的历史记录可在重启后查看，正在运行的进程和等待中的审批不会自动恢复。使用同一个服务进程处理任务和审批。
+
+## MCP Server
+
+**两种接入方向**　工作流中的 `model: codex` 或 `model: claude-code` 由 LoopForge 调用编程助手。这里的 `loopforge mcp` 则让外部助手通过 MCP 发起和观察工作流。两者可以单独使用。
+
+### 启动并配置客户端
+
+1. 安装或更新本项目 `python -m pip install -e .`，然后运行 `loopforge serve --host 127.0.0.1 --port 8848`。API 进程负责执行任务和人工审批，MCP 进程由客户端通过 stdio 启动。
+2. 在另一个终端激活同一虚拟环境。从 LoopForge 仓库根目录准备一个只含可信 YAML 的目录。以下示例仅加载无需模型的 Docker 检查，需先[构建沙箱镜像](#docker-检查沙箱)。
+3. 将 `PROJECT` 替换为目标 Git 仓库的绝对路径。目录里的命令将由 API 进程执行，建议将目录放在目标仓库之外，避免助手在修改源码时改动工具配置。
+
+```bash
+PROJECT="/path/to/my-project"
+CATALOG="$HOME/.config/loopforge/checks"
+mkdir -p "$CATALOG"
+cp -n examples/artifacts.yaml "$CATALOG/"
+command -v loopforge
+loopforge mcp --help
+```
+
+**Codex CLI** 可以使用以下命令注册。已有同名配置时先用 `codex mcp get loopforge` 核对。重新打开客户端后即可发现工具。
+
+```bash
+codex mcp add loopforge -- "$(command -v loopforge)" mcp \
+  --target "$PROJECT" --workflows "$CATALOG" --port 8848 --sandbox
+codex mcp get loopforge
+```
+
+**Claude Code** 可使用下方 MCP 配置。将三个绝对路径替换为本机值并保存到 `loopforge-mcp.json`，通过 `claude --mcp-config /absolute/path/loopforge-mcp.json` 加载。
+
+```json
+{
+  "mcpServers": {
+    "loopforge": {
+      "command": "/absolute/path/loopforge/.venv/bin/loopforge",
+      "args": [
+        "mcp", "--target", "/absolute/path/my-project",
+        "--workflows", "/absolute/path/trusted-workflows",
+        "--port", "8848", "--sandbox"
+      ]
+    }
+  }
+}
+```
+
+在客户端中可以直接提出下面的请求。
+
+> 用 LoopForge 列出可用工作流，运行一次 artifacts.yaml，查询任务直到结束，再读取 runtime.txt，告诉我任务 ID 和 Python 版本。
+
+预期能在 Dashboard 看到同一任务，状态为 `done`，报告显示容器中的 Python 版本。若需要运行多 Agent 工作流，将已核对的 `team.yaml` 复制到目录，重启 MCP 客户端以加载新目录快照。
+
+### 工具和读取范围
+
+| 工具 | 参数 | 用途 |
+|---|---|---|
+| `list_workflows` | 无 | 列出启动时加载的 YAML 文件名、步骤和沙箱模式 |
+| `run_workflow` | `workflow` | 按精确文件名启动，例如 `artifacts.yaml`，返回任务 ID |
+| `get_run` | `run_id` | 查看状态、当前步骤、错误、可重试标记和写回结果 |
+| `get_logs` | `run_id`、可选 `offset` | 从第几个已记录轮次开始读取，每页最多 5 轮 |
+| `get_artifacts` | `run_id`、可选 `name`、`offset` | 省略名称列出产物，指定名称按字符读取正文 |
+| `get_diff` | `run_id`、可选 `offset` | 查看最终差异或最近一次送审差异 |
+| `retry_node` | `run_id`、`node` | 仅可重试 `retryable=true` 的失败顶层步骤，名称须与 `current_step` 完全一致，返回新任务 ID |
+| `cancel_run` | `run_id`、`confirm: true` | 请求取消活动任务，之后用 `get_run` 确认最终状态 |
+
+正文和差异每页最多 16,000 个字符，`offset` 从 0 开始，读取下一页使用返回值 `next`。支持只读资源模板 `loopforge://runs/{run_id}/artifacts` 和 `loopforge://runs/{run_id}/diff`。
+
+**权限边界**　MCP 连接固定的 `127.0.0.1` 端口，只接受已加载的工作流名称。工具不能传入任意命令、替换项目根目录、增加未跟踪文件或批准写回。读取和控制以项目路径、工作流配置及服务端执行标记为范围，同配置的网页任务也在这个范围内。`--sandbox` 强制目录里的检查使用 Docker，模型调用仍在服务所在机器发起，可能消耗额度。
+
+状态为 `awaiting_approval` 时，打开 [Dashboard](http://127.0.0.1:8848/#tasks) 核对差异并由人处理。这个边界适用于 MCP 工具本身。LoopForge HTTP 服务没有登录鉴权，请只在可信本机使用，尤其要留意另有 Shell 或 HTTP 权限的客户端。
 
 ## API
 
@@ -478,7 +638,7 @@ PY
 {"id": "当前补丁的审批 ID", "approve": true}
 ```
 
-拒绝时传布尔值 `false`。过期或重复提交返回 HTTP 409，此时重新获取任务详情。批准后继续查询任务状态，直到 `done`、`failed` 或 `cancelled`。批准某一轮后可能还会出现新一轮审批。
+拒绝时传布尔值 `false`。若 `pending_review.can_rework` 为 `true`，传 `{"id":"本次审批 ID","approve":false,"feedback":"补充空输入处理"}` 可以要求返工。意见最多 2,000 个字符。过期或重复提交返回 HTTP 409，此时重新获取任务详情。批准后继续查询任务状态，直到 `done`、`failed` 或 `cancelled`。批准某一轮后可能还会出现新一轮审批。
 
 ### 接口速查
 
@@ -507,6 +667,8 @@ PY
 
 | 现象 | 先检查什么 | 处理方式 |
 |---|---|---|
+| MCP 连不上服务或找不到工作流 | 检查 `--port`、绝对路径、YAML 语法和 API 启动状态 | `loopforge serve` 需保持运行。工具按文件名调用，更新目录后重启 MCP 进程 |
+| `Missing input artifact` | 检查上游步骤的输出名和实际执行的分支 | 用 `loopforge artifacts` 核对已完成产物，确保消费步骤在产生步骤之后 |
 | `loopforge: command not found` | 当前终端是否激活了安装时的虚拟环境 | 在仓库根目录执行 `source .venv/bin/activate`，再运行 `loopforge --help` |
 | `Use the Git repository root` 或无法读取 HEAD | `git rev-parse --show-toplevel` 和 `git log -1` | 传仓库根目录，确保已有提交。非 Git 目录可使用单任务 |
 | 本机测试通过，工作流却找不到文件或依赖 | `git ls-files` 是否列出了需要的文件，服务端是否使用了正确的 Python 环境 | 对未忽略的新文件传 `--include`，依赖安装到服务环境。Docker 依赖要预装在镜像中 |
@@ -567,6 +729,9 @@ src/loopforge/
 ├── engine.py            核心循环引擎、审批与回滚
 ├── demo.py              离线示例
 ├── workflow.py          条件分支、并行合并、独立评审和失败续跑
+├── artifacts.py         节点产物校验、归档与传递
+├── context.py           源码筛选和错误行定位
+├── mcp_server.py        本地 MCP 工具及资源
 ├── sandbox.py           Docker 离线检查与容器清理
 ├── workflow_api.py      可视化编辑器和运行接口
 ├── workspace.py         Git 文件副本、补丁重放和确认写回

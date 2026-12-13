@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 
 from pydantic import BaseModel, ConfigDict
 
+from loopforge.artifacts import Artifacts
 from loopforge.models import TargetSpec
 from loopforge.strategy.base import ActionPlan
 from loopforge.strategy.edit import Edit
@@ -92,6 +93,8 @@ def _manifest(root: Path, include: tuple[str, ...]) -> dict[str, tuple[int, str]
 
 class Workspace:
     def __init__(self, target: Path, include: tuple[str, ...] = ()):
+        self.artifacts = Artifacts()
+        self.feedback = ""
         self.include = include
         self.root = target.resolve(strict=True)
         if _git(self.root, "rev-parse", "--show-prefix").strip():
@@ -107,6 +110,7 @@ class Workspace:
     def fork(self) -> Workspace:
         """Share the immutable input manifest, never the retained edits."""
         lane = copy(self)
+        lane.artifacts = Artifacts(dict(self.artifacts.items), self.artifacts.index)
         lane.changes = {}
         lane.patches = []
         return lane
