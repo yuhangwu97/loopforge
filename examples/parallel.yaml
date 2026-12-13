@@ -1,0 +1,27 @@
+version: 1
+name: Parallel Python checks
+timeout: 120
+sandbox: true
+steps:
+  - name: Check project
+    concurrency: 2
+    parallel:
+      - name: Syntax
+        steps:
+          - name: Compile sources
+            command: python -m compileall -q .
+      - name: Tests
+        steps:
+          - name: Select test suite
+            condition: test -d tests
+            then:
+              - name: Run suite
+                command: python -m pytest -q tests
+            otherwise:
+              - name: Discover tests
+                command: python -m pytest -q
+  - name: Check project metadata
+    condition: test -f pyproject.toml
+    then:
+      - name: Validate TOML
+        command: python -c 'import tomllib; tomllib.load(open("pyproject.toml", "rb"))'

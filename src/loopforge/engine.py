@@ -4,27 +4,30 @@ from __future__ import annotations
 
 import asyncio
 import os
-import shutil
-import tempfile
-import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from loopforge.llm.client import get_llm
 from loopforge.models import (
-    Constraints,
     Decision,
     LoopState,
     LoopStatus,
+    ReviewRequest,
     RoundResult,
 )
-from loopforge.strategy.base import BaseStrategy
+from loopforge.strategy.base import ActionPlan
+from loopforge.strategy.edit import Edit, EditStrategy
 from loopforge.strategy.registry import get_strategy
 
 
 class LoopEngine:
     """Orchestrates one loop from IDLE to DONE/FAILED/CANCELLED."""
 
-    def __init__(self, state: LoopState):
+    def __init__(self, state: LoopState, *, llm=None):
+        self.llm = llm
+        self.on_keep: Callable[[ActionPlan, Edit], None] | None = None
+        self.reviewer: Callable[[ReviewRequest], Awaitable[bool]] | None = None
+        self.checkpoint: Callable[[LoopState], None] | None = None
         self.state = state
         self._cancel_event = asyncio.Event()
         self._pause_event = asyncio.Event()
@@ -41,6 +44,7 @@ class LoopEngine:
 
     def cancel(self):
         self._cancel_event.set()
+        self.resume()
 
     def pause(self):
         self._pause_event.clear()
@@ -57,8 +61,8 @@ class LoopEngine:
             try:
                 with open(target_path) as f:
                     snap[target_path] = f.read()
-            except Exception:
-                pass
+            except (OSError, UnicodeError):
+                return snap
         elif os.path.isdir(target_path):
             for root, _, files in os.walk(target_path):
                 for fn in files:
@@ -66,162 +70,224 @@ class LoopEngine:
                     try:
                         with open(fpath) as f:
                             snap[fpath] = f.read()
-                    except Exception:
-                        pass
+                    except (OSError, UnicodeError):
+                        continue
         return snap
 
     def _restore_snapshot(self, snap: dict[str, str]):
         """Write snapshot contents back to disk."""
         for fpath, content in snap.items():
-            try:
-                os.makedirs(os.path.dirname(fpath), exist_ok=True)
-                with open(fpath, "w") as f:
-                    f.write(content)
-            except Exception:
-                pass
+            os.makedirs(os.path.dirname(fpath) or ".", exist_ok=True)
+            with open(fpath, "w") as f:
+                f.write(content)
 
     async def run(self) -> LoopState:
-        """Run the loop until done, failed, or cancelled."""
-        cfg = self.state.config
-        llm = get_llm(model=cfg.llm_model)
-
-        # Load strategy
-        strategy = get_strategy(cfg.strategy, llm=llm)
-
+        state = self.state
+        cfg = state.config
         try:
-            while self.state.current_round < cfg.constraints.max_rounds:
-                # Check cancellation
-                if self._cancel_event.is_set():
-                    self.state.status = LoopStatus.CANCELLED
-                    break
+            llm = self.llm or get_llm(model=cfg.llm_model)
+            strategy = get_strategy(cfg.strategy, llm=llm)
+            if cfg.constraints.sandbox and not isinstance(strategy, EditStrategy):
+                raise ValueError("Docker checks require a built-in strategy")
+            if cfg.constraints.require_approval and (
+                not isinstance(strategy, EditStrategy) or self.reviewer is None
+            ):
+                raise ValueError("Approval requires an interactive worker and a built-in strategy")
 
-                # Check pause
+            while state.current_round < cfg.constraints.max_rounds:
+                if not self._pause_event.is_set():
+                    state.status = LoopStatus.PAUSED
                 await self._pause_event.wait()
+                if self._cancel_event.is_set():
+                    state.status = LoopStatus.CANCELLED
+                    break
+                state.current_round += 1
+                state.status = LoopStatus.PLANNING
+                state.updated_at = datetime.now().isoformat()
+                await self._emit("round_start", {"round": state.current_round})
+                record = RoundResult(
+                    round_number=state.current_round, plan="", started_at=state.updated_at
+                )
+                previous_tokens = llm.total_tokens
+                try:
+                    await self._round(strategy, record)
+                finally:
+                    record.tokens_used = llm.total_tokens - previous_tokens
+                    state.total_tokens += record.tokens_used
+                    record.finished_at = state.updated_at = datetime.now().isoformat()
+                    state.rounds.append(record)
 
-                self.state.current_round += 1
-                round_num = self.state.current_round
+                if self._cancel_event.is_set():
+                    state.status = LoopStatus.CANCELLED
+                if state.status == LoopStatus.CANCELLED:
+                    break
+                if record.decision != Decision.BACKTRACK:
+                    state.best_score = max(state.best_score, record.score)
+                passed = (
+                    record.exit_code in (None, 0)
+                    and record.decision != Decision.BACKTRACK
+                    and record.score >= cfg.constraints.threshold
+                )
+                if (
+                    passed
+                    or record.decision == Decision.STOP
+                    or state.current_round >= cfg.constraints.max_rounds
+                ):
+                    if record.decision == Decision.CONTINUE:
+                        record.decision = Decision.STOP
+                    if not passed and isinstance(strategy, EditStrategy):
+                        state.status = LoopStatus.FAILED
+                        state.errors.append(
+                            "Stopped before the check and score threshold were satisfied"
+                        )
+                    else:
+                        state.status = LoopStatus.DONE
+                if self.checkpoint:
+                    self.checkpoint(state)
+                await self._emit(
+                    "round_end",
+                    {
+                        "round": state.current_round,
+                        "score": record.score,
+                        "best_score": state.best_score,
+                        "decision": record.decision.value,
+                        "exit_code": record.exit_code,
+                        "tokens": record.tokens_used,
+                    },
+                )
+                if state.status in (LoopStatus.DONE, LoopStatus.FAILED):
+                    break
+        except asyncio.CancelledError:
+            state.status = LoopStatus.CANCELLED
+            raise
+        except Exception as exc:  # noqa: BLE001 - record arbitrary strategy or provider failures
+            state.status = LoopStatus.FAILED
+            state.errors.append(str(exc))
+            await self._emit("error", {"round": state.current_round, "error": str(exc)})
+        finally:
+            state.finished_at = state.updated_at = datetime.now().isoformat()
+            await self._emit(
+                "loop_done",
+                {
+                    "status": state.status.value,
+                    "total_rounds": state.current_round,
+                    "best_score": state.best_score,
+                },
+            )
+        return state
 
-                await self._emit("round_start", {"round": round_num})
+    async def _round(self, strategy, record: RoundResult):
+        state = self.state
+        cfg = state.config
+        number = state.current_round
+        plan = await strategy.plan(state)
+        record.plan = "\n".join([plan.goal, *(f"- {s}" for s in plan.steps)])
+        await self._emit("plan", {"round": number, "goal": plan.goal, "steps": plan.steps})
+        if self._cancel_event.is_set():
+            return
 
-                # ── PLAN ──────────────────────────────────────────
-                self.state.status = LoopStatus.PLANNING
-                self.state.updated_at = datetime.now().isoformat()
+        builtin = isinstance(strategy, EditStrategy)
+        if builtin:
+            record.baseline_output = strategy.baseline.output[:5000]
+            record.baseline_exit_code = strategy.baseline.code
+            strategy.prepare(plan, state)
+            if strategy.edit:
+                record.diff = strategy.edit.diff(cfg.target)
+                if cfg.constraints.require_approval:
+                    state.status = LoopStatus.AWAITING_APPROVAL
+                    state.pending_review = ReviewRequest(
+                        goal=plan.goal,
+                        diff=record.diff,
+                        baseline_output=record.baseline_output,
+                        baseline_exit_code=record.baseline_exit_code,
+                    )
+                    try:
+                        await self._emit("approval_required", {"round": number})
+                        approved = await self.reviewer(state.pending_review)
+                    finally:
+                        state.pending_review = None
+                    record.review = "approved" if approved else "rejected"
+                    if self._cancel_event.is_set():
+                        record.review = "cancelled"
+                    if not approved or self._cancel_event.is_set():
+                        record.decision = Decision.STOP
+                        state.status = LoopStatus.CANCELLED
+                        return
+        else:
+            # Preserve the legacy snapshot contract for custom plugins.
+            snapshot = self._snapshot(cfg.target.path)
 
-                plan = await strategy.plan(self.state)
-                await self._emit("plan", {
-                    "round": round_num,
-                    "goal": plan.goal,
-                    "steps": plan.steps,
-                    "reasoning": plan.reasoning,
-                })
-
-                # ── ACT ───────────────────────────────────────────
-                self.state.status = LoopStatus.ACTING
-                self.state.updated_at = datetime.now().isoformat()
-
-                # Snapshot files before acting — used for backtrack
-                snapshot = self._snapshot(cfg.target.path)
-
-                result = await strategy.act(plan, self.state)
-                await self._emit("act", {
-                    "round": round_num,
+        state.status = LoopStatus.ACTING
+        state.updated_at = datetime.now().isoformat()
+        result = await strategy.act(plan, state)
+        record.actions = result.actions
+        try:
+            await self._emit(
+                "act",
+                {
+                    "round": number,
                     "success": result.success,
                     "actions": [
                         {"desc": a.description, "tool": a.tool, "duration_ms": a.duration_ms}
                         for a in result.actions
                     ],
-                })
+                },
+            )
+            if not result.success and result.error:
+                state.errors.append(f"Round {number}: {result.error}")
 
-                if not result.success and result.error:
-                    self.state.errors.append(f"Round {round_num}: {result.error}")
+            state.status = LoopStatus.EVALUATING
+            state.updated_at = datetime.now().isoformat()
+            evaluation = await strategy.evaluate(result, state)
+            record.score = evaluation.score
+            record.evaluation_output = evaluation.raw_output
+            if builtin:
+                record.exit_code = strategy.verified.code
+                if record.exit_code:
+                    record.score = 0.0
 
-                # ── EVALUATE ──────────────────────────────────────
-                self.state.status = LoopStatus.EVALUATING
-                self.state.updated_at = datetime.now().isoformat()
-
-                eval_result = await strategy.evaluate(result, self.state)
-
-                # ── DECIDE ────────────────────────────────────────
-                self.state.status = LoopStatus.DECIDING
-                self.state.updated_at = datetime.now().isoformat()
-
-                decision = await strategy.decide(
-                    eval_result.score,
-                    self.state.rounds,
-                    cfg.constraints,
+            state.status = LoopStatus.DECIDING
+            state.updated_at = datetime.now().isoformat()
+            record.decision = await strategy.decide(record.score, state.rounds, cfg.constraints)
+            if (
+                builtin
+                and strategy.edit
+                and (
+                    evaluation.metrics.get("regressed")
+                    or (record.baseline_exit_code == 0 and record.exit_code != 0)
+                    or self._cancel_event.is_set()
                 )
-
-                # Record round
-                round_result = RoundResult(
-                    round_number=round_num,
-                    plan=plan.goal + "\n" + "\n".join(f"- {s}" for s in plan.steps),
-                    actions=result.actions,
-                    score=eval_result.score,
-                    evaluation_output=eval_result.raw_output,
-                    decision=decision,
-                    tokens_used=llm.total_tokens,
-                    started_at=self.state.updated_at,
-                    finished_at=datetime.now().isoformat(),
-                )
-                self.state.rounds.append(round_result)
-
-                if eval_result.score > self.state.best_score:
-                    self.state.best_score = eval_result.score
-
-                await self._emit("round_end", {
-                    "round": round_num,
-                    "score": eval_result.score,
-                    "best_score": self.state.best_score,
-                    "decision": decision.value,
-                })
-
-                # ── Check termination ─────────────────────────────
-                if decision == Decision.STOP:
-                    self.state.status = LoopStatus.DONE
-                    break
-
-                if eval_result.score >= cfg.constraints.threshold:
-                    self.state.status = LoopStatus.DONE
-                    break
-
-                if decision == Decision.BACKTRACK:
-                    # Revert files to pre-round state
-                    self._restore_snapshot(snapshot)
-                    await self._emit("backtrack", {
-                        "round": round_num,
-                        "files_restored": len(snapshot),
-                    })
-
-        except Exception as e:
-            self.state.status = LoopStatus.FAILED
-            self.state.errors.append(str(e))
-            await self._emit("error", {"round": self.state.current_round, "error": str(e)})
-
-        finally:
-            self.state.finished_at = datetime.now().isoformat()
-            self.state.updated_at = datetime.now().isoformat()
-            if self.state.status not in (
-                LoopStatus.DONE,
-                LoopStatus.CANCELLED,
-                LoopStatus.FAILED,
             ):
-                self.state.status = LoopStatus.DONE
-            await self._emit("loop_done", {
-                "status": self.state.status.value,
-                "total_rounds": self.state.current_round,
-                "best_score": self.state.best_score,
-            })
+                record.decision = Decision.BACKTRACK
+        except (Exception, asyncio.CancelledError):
+            if builtin and strategy.edit:
+                record.decision = Decision.BACKTRACK
+                strategy.edit.write(undo=True)
+            raise
 
-        return self.state
+        if record.decision == Decision.BACKTRACK:
+            if builtin:
+                if strategy.edit:
+                    strategy.edit.write(undo=True)
+                count = int(strategy.edit is not None)
+            else:
+                self._restore_snapshot(snapshot)
+                count = len(snapshot)
+            await self._emit("backtrack", {"round": number, "files_restored": count})
+
+        elif builtin and strategy.edit and self.on_keep:
+            self.on_keep(plan, strategy.edit)
 
     async def _emit(self, event: str, data: dict):
         """Push an SSE event to the queue if available."""
         if self._event_queue:
             from loopforge.models import LoopEvent
 
-            await self._event_queue.put(LoopEvent(
-                event=event,
-                loop_id=self.state.id,
-                round_number=self.state.current_round,
-                data=data,
-            ))
+            await self._event_queue.put(
+                LoopEvent(
+                    event=event,
+                    loop_id=self.state.id,
+                    round_number=self.state.current_round,
+                    data=data,
+                )
+            )

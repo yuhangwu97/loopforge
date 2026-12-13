@@ -1,0 +1,14 @@
+version: 1
+name: Repair and review
+timeout: 300
+steps:
+  - name: Repair failing tests
+    strategy: fix
+    model: codex
+    goal: Fix the implementation. Preserve public interfaces and do not weaken tests.
+    evaluation: python -m pytest -q -x
+    max_rounds: 5
+  - name: Run regression suite
+    command: python -m pytest -q
+  - name: Review final patch
+    review_model: claude-code

@@ -9,8 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-
 # ── IDs ──────────────────────────────────────────────────────────────
+
 
 def new_id() -> str:
     return uuid.uuid4().hex[:12]
@@ -18,9 +18,11 @@ def new_id() -> str:
 
 # ── Loop State Machine ───────────────────────────────────────────────
 
+
 class LoopStatus(str, Enum):
     IDLE = "idle"
     PLANNING = "planning"
+    AWAITING_APPROVAL = "awaiting_approval"
     ACTING = "acting"
     EVALUATING = "evaluating"
     DECIDING = "deciding"
@@ -39,63 +41,91 @@ class Decision(str, Enum):
 
 # ── Target Specification ─────────────────────────────────────────────
 
+
 class TargetSpec(BaseModel):
     """What the loop should operate on."""
-    type: str = "code"               # code | file | project | url
-    path: str = ""                   # file path or directory
-    language: str | None = None      # python, javascript, sql, ...
-    glob: str | None = None          # file pattern, e.g. "**/*.py"
+
+    type: str = "code"  # code | file | project | url
+    path: str = ""  # file path or directory
+    language: str | None = None  # python, javascript, sql, ...
+    glob: str | None = None  # file pattern, e.g. "**/*.py"
     extra: dict[str, Any] = Field(default_factory=dict)
 
 
 # ── Constraints ──────────────────────────────────────────────────────
 
+
 class Constraints(BaseModel):
     """Limits and evaluation rules for a loop."""
-    max_rounds: int = 10
+
+    require_approval: bool = False
+    max_rounds: int = Field(10, ge=1)
     max_tokens_per_round: int = 50000
     max_total_tokens: int = 500000
-    evaluation: str = "pytest"       # shell command that returns exit code + stdout
-    threshold: float = 0.9           # 0-1, stop when score >= threshold
-    sandbox: bool = False            # run in docker container
-    timeout_per_round: int = 300     # seconds
-    allow_git_commit: bool = False   # whether the agent can git commit
+    evaluation: str = "pytest"  # shell command that returns exit code + stdout
+    threshold: float = Field(0.9, ge=0, le=1)  # 0-1, stop when score >= threshold
+    sandbox: bool = False  # run in docker container
+    timeout_per_round: int = Field(300, ge=1)  # seconds
+    allow_git_commit: bool = False  # whether the agent can git commit
 
 
 # ── Loop Configuration ───────────────────────────────────────────────
 
+
 class LoopConfig(BaseModel):
     """Full configuration for creating a new loop."""
+
     name: str
-    strategy: str = "fix"            # strategy name (registered plugin)
+    strategy: str = "fix"  # strategy name (registered plugin)
     target: TargetSpec = Field(default_factory=TargetSpec)
     constraints: Constraints = Field(default_factory=Constraints)
     llm_model: str = "claude-sonnet-5"
-    llm_effort: str = "medium"       # low | medium | high | xhigh | max
-    schedule: str | None = None      # cron expression, or None for one-shot
+    llm_effort: str = "medium"  # low | medium | high | xhigh | max
+    schedule: str | None = None  # cron expression, or None for one-shot
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 # ── Round Records ────────────────────────────────────────────────────
 
+
 class ActionStep(BaseModel):
     """A single action taken within a round."""
+
     description: str
-    tool: str                        # e.g. "write_file", "run_shell", "llm_call"
+    tool: str  # e.g. "write_file", "run_shell", "llm_call"
     input_summary: str
     output_summary: str
     duration_ms: int
     error: str | None = None
 
 
+class ReviewRequest(BaseModel):
+    id: str = Field(default_factory=new_id)
+    goal: str
+    diff: str
+    baseline_output: str
+    baseline_exit_code: int
+
+
+class ReviewDecision(BaseModel):
+    id: str
+    approve: bool = Field(strict=True)
+
+
 class RoundResult(BaseModel):
     """The result of one complete loop round."""
+
     id: str = Field(default_factory=new_id)
     round_number: int
-    plan: str                        # LLM-generated plan for this round
+    plan: str  # LLM-generated plan for this round
     actions: list[ActionStep] = Field(default_factory=list)
-    score: float = 0.0               # 0-1 evaluation score
-    evaluation_output: str = ""      # raw output from evaluation command
+    score: float = 0.0  # 0-1 evaluation score
+    diff: str = ""
+    review: str = ""
+    baseline_output: str = ""
+    baseline_exit_code: int | None = None
+    exit_code: int | None = None
+    evaluation_output: str = ""  # raw output from evaluation command
     decision: Decision = Decision.CONTINUE
     tokens_used: int = 0
     started_at: str = Field(default_factory=lambda: datetime.now().isoformat())
@@ -104,6 +134,7 @@ class RoundResult(BaseModel):
 
 class LoopState(BaseModel):
     """Runtime state of a loop, persisted in DB."""
+
     id: str = Field(default_factory=new_id)
     config: LoopConfig
     status: LoopStatus = LoopStatus.IDLE
@@ -111,6 +142,7 @@ class LoopState(BaseModel):
     best_score: float = 0.0
     rounds: list[RoundResult] = Field(default_factory=list)
     total_tokens: int = 0
+    pending_review: ReviewRequest | None = None
     errors: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat())
     updated_at: str = Field(default_factory=lambda: datetime.now().isoformat())
@@ -119,12 +151,14 @@ class LoopState(BaseModel):
 
 # ── API Request/Response ─────────────────────────────────────────────
 
+
 class CreateLoopRequest(BaseModel):
     config: LoopConfig
 
 
 class LoopSummary(BaseModel):
     """Lightweight loop info for list endpoints."""
+
     id: str
     name: str
     strategy: str
@@ -132,11 +166,13 @@ class LoopSummary(BaseModel):
     current_round: int
     best_score: float
     total_tokens: int
+    last_action: str = ""
     created_at: str
 
 
 class StrategyInfo(BaseModel):
     """Metadata about a registered strategy."""
+
     name: str
     description: str
     version: str
@@ -146,7 +182,8 @@ class StrategyInfo(BaseModel):
 
 class LoopEvent(BaseModel):
     """SSE event emitted during loop execution."""
-    event: str                       # round_start, action, evaluate, round_end, loop_done
+
+    event: str  # round_start, action, evaluate, round_end, loop_done
     loop_id: str
     round_number: int
     data: dict[str, Any] = Field(default_factory=dict)

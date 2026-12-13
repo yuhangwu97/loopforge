@@ -11,7 +11,7 @@ import asyncio
 
 from loopforge.db import save_loop
 from loopforge.engine import LoopEngine
-from loopforge.models import LoopState
+from loopforge.models import LoopState, LoopStatus, ReviewDecision, ReviewRequest
 
 
 class LoopWorker:
@@ -21,6 +21,7 @@ class LoopWorker:
         self._engines: dict[str, LoopEngine] = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._queues: dict[str, asyncio.Queue] = {}
+        self._pending: dict[str, asyncio.Future[bool]] = {}
         self._use_celery: bool | None = None
 
     @property
@@ -31,7 +32,7 @@ class LoopWorker:
                 from loopforge.celery_app import is_redis_available
 
                 self._use_celery = is_redis_available()
-            except Exception:
+            except (ImportError, ValueError, OSError):
                 self._use_celery = False
         return self._use_celery
 
@@ -40,15 +41,19 @@ class LoopWorker:
             self._queues[loop_id] = asyncio.Queue()
         return self._queues[loop_id]
 
+    def active(self, loop_id: str) -> LoopState | None:
+        engine = self._engines.get(loop_id)
+        return engine.state if engine else None
+
     async def start_loop(self, state: LoopState):
         """Start executing a loop in the background.
 
         Dispatches to Celery if Redis is available, otherwise runs in-process.
         """
-        if self.use_celery:
+        if not state.config.constraints.require_approval and self.use_celery:
             await self._dispatch_celery(state)
         else:
-            self._run_in_process(state)
+            self.run_in_process(LoopEngine(state))
 
     async def _dispatch_celery(self, state: LoopState):
         """Send task to Celery worker."""
@@ -60,32 +65,77 @@ class LoopWorker:
         # Dispatch to Celery (non-blocking)
         run_loop_task.delay(state.id)
 
-    def _run_in_process(self, state: LoopState):
+    def run_in_process(self, engine: LoopEngine):
         """Run the loop in this process (fallback mode)."""
-        loop_id = state.id
-        engine = LoopEngine(state)
+        loop_id = engine.state.id
+
+        async def wait_for_review(request: ReviewRequest) -> bool:
+            future = asyncio.get_running_loop().create_future()
+            self._pending[loop_id] = future
+            try:
+                return await future
+            finally:
+                self._pending.pop(loop_id, None)
+
+        engine.reviewer = wait_for_review
+        engine.checkpoint = save_loop
         engine.event_queue = self.get_queue(loop_id)
         self._engines[loop_id] = engine
 
         task = asyncio.create_task(self._run_loop(engine, loop_id))
         self._tasks[loop_id] = task
 
+    def review(self, loop_id: str, decision: ReviewDecision) -> bool:
+        state = self.active(loop_id)
+        pending = self._pending.get(loop_id)
+        if (
+            not pending
+            or pending.done()
+            or not state
+            or not state.pending_review
+            or state.pending_review.id != decision.id
+        ):
+            return False
+        pending.set_result(decision.approve)
+        return True
+
     async def _run_loop(self, engine: LoopEngine, loop_id: str):
         """Run the loop and persist results."""
+        state = engine.state
         try:
-            state = await engine.run()
-        except Exception as e:
-            state = engine.state
+            await engine.run()
+        except Exception as e:  # noqa: BLE001 - persist failures from background engines
+            state.status = LoopStatus.FAILED
             state.errors.append(str(e))
         finally:
-            save_loop(state)
-            self._engines.pop(loop_id, None)
-            self._tasks.pop(loop_id, None)
+            try:
+                save_loop(state)
+            finally:
+                self._engines.pop(loop_id, None)
+                self._tasks.pop(loop_id, None)
+                self._queues.pop(loop_id, None)
 
     def cancel_loop(self, loop_id: str):
         engine = self._engines.get(loop_id)
         if engine:
             engine.cancel()
+            pending = self._pending.get(loop_id)
+            if pending and not pending.done():
+                pending.set_result(False)
+            elif (
+                (
+                    engine.state.config.strategy == "workflow"
+                    or engine.state.config.constraints.sandbox
+                )
+                and engine.state.status != LoopStatus.IDLE
+                and not self._tasks[loop_id].done()
+            ):
+                self._tasks[loop_id].cancel()
+
+    async def shutdown(self):
+        for loop_id in list(self._engines):
+            self.cancel_loop(loop_id)
+        await asyncio.gather(*self._tasks.values(), return_exceptions=True)
 
     def pause_loop(self, loop_id: str):
         engine = self._engines.get(loop_id)

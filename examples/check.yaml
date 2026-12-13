@@ -1,0 +1,8 @@
+version: 1
+name: LoopForge offline checks
+timeout: 120
+steps:
+  - name: Compile Python
+    command: python -m compileall -q src tests
+  - name: Check core contracts
+    command: PYTHONPATH=src python -m pytest -q tests/test_models.py tests/test_registry.py tests/test_engine.py tests/test_db.py

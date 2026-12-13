@@ -5,14 +5,10 @@ Runs: benchmark → profile bottleneck → optimize → re-benchmark → loop
 
 from __future__ import annotations
 
-import os
 import re
-import subprocess
-import time
 
 from loopforge.llm.types import LLMMessage
 from loopforge.models import (
-    ActionStep,
     Constraints,
     Decision,
     LoopState,
@@ -21,9 +17,9 @@ from loopforge.models import (
 from loopforge.strategy.base import (
     ActionPlan,
     ActionResult,
-    BaseStrategy,
     EvaluateResult,
 )
+from loopforge.strategy.edit import EditStrategy
 
 OPTIMIZE_PLAN_PROMPT = """\
 You are a performance engineer. Given benchmark output and source code, find the biggest bottleneck and propose a targeted optimization.
@@ -46,7 +42,7 @@ REPLACE: <<<
 """
 
 
-class OptimizeStrategy(BaseStrategy):
+class OptimizeStrategy(EditStrategy):
     name = "optimize"
     description = "Benchmark-driven optimization — profile, optimize, measure, repeat"
 
@@ -61,7 +57,7 @@ class OptimizeStrategy(BaseStrategy):
         target = state.config.target
         eval_cmd = state.config.constraints.evaluation
 
-        bench_output = self._run_cmd(eval_cmd, cwd=self._target_dir(target))
+        bench_output = await self._precheck(state)
         current = self._parse_metric(bench_output)
 
         # Track baseline from first round
@@ -70,8 +66,10 @@ class OptimizeStrategy(BaseStrategy):
         self._last_metric = current
 
         if self._baseline and current:
-            improvement = ((current - self._baseline) / self._baseline) * 100
-            perf_line = f"Current: {current:.4f}, Baseline: {self._baseline:.4f} ({improvement:+.1f}%)"
+            improvement = ((self._baseline - current) / self._baseline) * 100
+            perf_line = (
+                f"Current: {current:.4f}, Baseline: {self._baseline:.4f} ({improvement:+.1f}%)"
+            )
         elif current:
             perf_line = f"Current metric: {current:.4f}"
         else:
@@ -94,7 +92,7 @@ Best score: {state.best_score}
 """
 
         resp = await self.llm.chat(
-            messages=[LLMMessage(role="user", content=ctx)],
+            messages=[LLMMessage(role="user", content=self._prompt(state, ctx))],
             system=OPTIMIZE_PLAN_PROMPT,
             max_tokens=2048,
             temperature=0.2,
@@ -122,86 +120,21 @@ Best score: {state.best_score}
             replace=replace,
         )
 
-    def _parse_plan(self, content: str) -> tuple[str, str | None, str | None, str | None]:
-        goal = ""
-        filepath = None
-        search = None
-        replace = None
-
-        for line in content.split("\n"):
-            s = line.strip()
-            if s.upper().startswith("GOAL:"):
-                goal = s.split(":", 1)[1].strip()
-            elif s.upper().startswith("FILE:"):
-                filepath = s.split(":", 1)[1].strip()
-
-        s_match = re.search(r'SEARCH:\s*<<<\s*\n(.*?)\n\s*>>>', content, re.DOTALL)
-        r_match = re.search(r'REPLACE:\s*<<<\s*\n(.*?)\n\s*>>>', content, re.DOTALL)
-
-        if s_match:
-            search = s_match.group(1)
-        if r_match:
-            replace = r_match.group(1)
-
-        return goal, filepath, search, replace
-
-    # ── Act ─────────────────────────────────────────────────────────
-
-    async def act(self, plan: ActionPlan, state: LoopState) -> ActionResult:
-        actions = []
-        success = True
-        error_msg = None
-
-        if plan.filepath and plan.search is not None and plan.replace is not None:
-            start = time.time()
-            try:
-                self._apply_edit(plan.filepath, plan.search, plan.replace)
-                actions.append(ActionStep(
-                    description=f"Optimized {plan.filepath}: {plan.goal[:120]}",
-                    tool="write_file",
-                    input_summary=plan.search[:200],
-                    output_summary=plan.replace[:200],
-                    duration_ms=int((time.time() - start) * 1000),
-                ))
-            except Exception as e:
-                success = False
-                error_msg = str(e)
-                actions.append(ActionStep(
-                    description=f"Failed edit {plan.filepath}: {str(e)[:100]}",
-                    tool="write_file",
-                    input_summary=plan.search[:200],
-                    output_summary=str(e),
-                    duration_ms=int((time.time() - start) * 1000),
-                    error=str(e),
-                ))
-            return ActionResult(success=success, actions=actions, error=error_msg)
-
-        for step in plan.steps:
-            actions.append(ActionStep(
-                description=f"Plan: {step[:200]}",
-                tool="llm_call",
-                input_summary=plan.goal[:200],
-                output_summary=plan.reasoning[:300],
-                duration_ms=0,
-            ))
-
-        return ActionResult(success=True, actions=actions)
-
     # ── Evaluate ────────────────────────────────────────────────────
 
     async def evaluate(self, result: ActionResult, state: LoopState) -> EvaluateResult:
-        eval_cmd = state.config.constraints.evaluation
-        target = state.config.target
-
+        output = await self._verify(state)
         try:
-            output = self._run_cmd(eval_cmd, cwd=self._target_dir(target))
             current = self._parse_metric(output)
 
             if current is None:
                 return EvaluateResult(
                     score=0.5,
                     raw_output=output[:5000],
-                    metrics={"error": "No metric found in output"},
+                    metrics={
+                        "error": "No metric found in output",
+                        "regressed": self._last_metric is not None,
+                    },
                 )
 
             if self._baseline is None:
@@ -227,11 +160,14 @@ Best score: {state.best_score}
                 raw_output=output[:5000],
                 metrics={
                     "current": current,
+                    "regressed": self._last_metric is not None and current > self._last_metric,
                     "baseline": self._baseline,
-                    "improvement_pct": round((1.0 - current / self._baseline) * 100, 2) if self._baseline > 0 else 0,
+                    "improvement_pct": round((1.0 - current / self._baseline) * 100, 2)
+                    if self._baseline > 0
+                    else 0,
                 },
             )
-        except Exception as e:
+        except (ValueError, ArithmeticError) as e:
             return EvaluateResult(score=0.0, raw_output=str(e))
 
     # ── Decide ──────────────────────────────────────────────────────
@@ -250,7 +186,7 @@ Best score: {state.best_score}
             if all(r.score < 0.55 for r in recent):
                 return Decision.STOP
 
-        if len(history) >= 2 and score < history[-2].score - 0.15:
+        if history and score < history[-1].score - 0.15:
             return Decision.BACKTRACK
 
         # Stop if no improvement for many rounds
@@ -263,17 +199,6 @@ Best score: {state.best_score}
 
     # ── Helpers ─────────────────────────────────────────────────────
 
-    def _run_cmd(self, cmd: str, cwd: str | None = None) -> str:
-        try:
-            result = subprocess.run(
-                cmd, shell=True, capture_output=True, text=True, timeout=300, cwd=cwd,
-            )
-            return (result.stdout + "\n" + result.stderr).strip()
-        except subprocess.TimeoutExpired:
-            return "Command timed out after 300s"
-        except Exception as e:
-            return str(e)
-
     def _parse_metric(self, output: str) -> float | None:
         """Extract a numeric performance metric from benchmark output.
 
@@ -283,87 +208,41 @@ Best score: {state.best_score}
             - "elapsed: 0.5"
             - plain number at end of line: "benchmark: 0.5432"
         """
-        # Try explicit time patterns first
-        for pattern in [
-            r'(?:time|elapsed|duration)[:=]\s*([\d.]+)\s*(?:s|sec|seconds?|ms)?',
-            r'([\d.]+)\s*(?:s|sec|seconds?)\s+(?:per|/)\s+',
-        ]:
-            matches = re.findall(pattern, output, re.IGNORECASE)
-            if matches:
-                return float(matches[0])
+        # Compare durations in seconds even when the benchmark changes units.
+        duration = re.search(
+            r"(?:time|elapsed|duration)[:=]\s*(\d+(?:\.\d+)?)\s*(ms|us|µs|ns|s)?",
+            output,
+            re.IGNORECASE,
+        )
+        if duration:
+            unit = (duration.group(2) or "s").lower()
+            scale = {"ms": 1e-3, "us": 1e-6, "µs": 1e-6, "ns": 1e-9}
+            return float(duration.group(1)) * scale.get(unit, 1)
+        seconds = re.search(
+            r"(\d+(?:\.\d+)?)\s*(?:s|sec|seconds?)\s+(?:per|/)\s+", output, re.IGNORECASE
+        )
+        if seconds:
+            return float(seconds.group(1))
 
         # Try ops/sec or throughput
-        m = re.search(r'(?:ops|throughput|it)\s*(?:/|per)\s*sec[:=]\s*([\d.]+)', output, re.IGNORECASE)
+        m = re.search(
+            r"(?:ops|throughput|it)\s*(?:/|per)\s*sec[:=]\s*([\d.]+)", output, re.IGNORECASE
+        )
         if m:
-            return float(m.group(1))
+            throughput = float(m.group(1))
+            return 1 / throughput if throughput > 0 else None
 
         # Try lines like "average: 0.123" or "mean: 42.5"
         for line in output.split("\n"):
-            m = re.search(r'(?:avg|average|mean|median|total)[:=]\s*([\d.]+)', line, re.IGNORECASE)
+            m = re.search(r"(?:avg|average|mean|median|total)[:=]\s*([\d.]+)", line, re.IGNORECASE)
             if m:
                 return float(m.group(1))
 
         # Last resort: try any standalone number on its own line
         for line in reversed(output.split("\n")):
             line = line.strip()
-            m = re.match(r'^([\d.]+)$', line)
-            if m and '.' in m.group(1):
+            m = re.match(r"^([\d.]+)$", line)
+            if m and "." in m.group(1):
                 return float(m.group(1))
 
         return None
-
-    def _target_dir(self, target) -> str | None:
-        if target.path and os.path.isdir(target.path):
-            return target.path
-        if target.path and os.path.isfile(target.path):
-            return os.path.dirname(target.path) or "."
-        return None
-
-    def _read_target_files(self, target) -> str:
-        parts = []
-        p = target.path
-        if not p:
-            return ""
-
-        if os.path.isfile(p):
-            try:
-                with open(p) as f:
-                    parts.append(f"=== {p} ===\n{f.read()}")
-            except Exception:
-                pass
-        elif os.path.isdir(p):
-            for root, _, files in os.walk(p):
-                for fn in sorted(files):
-                    if fn.endswith((".py", ".js", ".ts", ".go", ".rs", ".java", ".c", ".cpp", ".h", ".sql")):
-                        fpath = os.path.join(root, fn)
-                        try:
-                            with open(fpath) as f:
-                                content = f.read()
-                            if len(content) < 50000:
-                                parts.append(f"=== {fpath} ===\n{content}")
-                        except Exception:
-                            pass
-                if len(parts) > 20:
-                    break
-
-        return "\n\n".join("\n".join(parts)[:8000])
-
-    def _apply_edit(self, filepath: str, search: str, replace: str):
-        if not os.path.exists(filepath):
-            os.makedirs(os.path.dirname(filepath) or ".", exist_ok=True)
-            with open(filepath, "w") as f:
-                f.write(replace)
-            return
-
-        with open(filepath) as f:
-            content = f.read()
-
-        if search in content:
-            content = content.replace(search, replace, 1)
-        elif search.strip() in content:
-            content = content.replace(search.strip(), replace.strip(), 1)
-        else:
-            content += f"\n# FIXME: could not auto-apply optimization — {replace[:100]}\n"
-
-        with open(filepath, "w") as f:
-            f.write(content)

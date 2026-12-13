@@ -1,0 +1,95 @@
+#toolbar-workflows { padding: 14px 28px; }
+#toolbar-workflows .btn-primary { gap: 6px; background: #2159d3; }
+#wf-library { width: min(200px, 50vw); }
+#view-workflows {
+  --line: #dfe4ec; --ink: #192541; --label: #596780;
+  background: white; flex: 1; color: var(--ink); font-size: 13px;
+}
+#view-workflows label {
+  display: grid; gap: 7px; min-width: 0; color: var(--label); font-size: 12px; font-weight: 550;
+}
+#view-workflows :is(.input,.select) {
+  width: 100%; min-width: 0; border-color: #d7dfea; color: var(--ink);
+  font: 400 13px var(--font); height: 36px; padding: 7px 10px; border-radius: 6px;
+}
+#view-workflows :is(.input,.select):focus { border-color: #5485ee; box-shadow: 0 0 0 3px #e5efff; }
+#view-workflows textarea.input { height: auto; resize: vertical; line-height: 1.55; }
+#view-workflows #wf-target, #view-workflows .code-input { font: 12px/1.55 var(--mono); }
+.wf-settings { padding: 22px 28px 12px; display: grid; gap: 18px; grid-template-columns: 1fr 1.4fr 155px 95px; }
+.wf-include { padding: 0 28px 18px; font-size: 12px; color: var(--label); }
+.wf-include summary { cursor: pointer; width: fit-content; }
+.wf-include label { margin-top: 10px; }
+.wf-split { display: grid; grid-template-columns: minmax(0,1.14fr) minmax(340px,1fr); border-block: 1px solid var(--line); min-height: 480px; }
+.wf-heading { color: var(--label); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 18px; }
+#wf-count { margin-left: 6px; font: 12px var(--mono); }
+.wf-flow { padding: 26px 28px 38px; background: #f7f9fc; }
+.wf-inspector { padding: 26px 30px; border-left: 1px solid var(--line); min-width: 0; }
+#wf-fields { display: grid; gap: 16px; }
+.wf-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.wf-row { display: flex; align-items: center; gap: 8px; position: relative; margin: 0 0 20px; }
+.wf-row::after, .wf-add::after { content: ''; position: absolute; bottom: -20px; left: 31px; height: 20px; border-left: 2px solid #cbd7e8; }
+.wf-row.over { box-shadow: 0 -2px 0 #417aff; }
+.wf-node { display: flex; flex: 1; text-align: left; align-items: center; min-width: 0; padding: 15px 12px;
+  background: transparent; color: var(--ink); border: 1px solid transparent; border-bottom-color: var(--line);
+  font: 13px var(--font); gap: 12px; cursor: pointer; }
+.wf-node:hover { background: #f0f4fa; }
+.wf-node[aria-pressed=true] { background: #eaf1ff; border-color: #c4d8ff; border-radius: 6px; box-shadow: inset 3px 0 #3266d9; }
+.wf-icon { display: grid; place-items: center; border-radius: 50%; width: 36px; height: 36px; flex-shrink: 0; background: #e0eaff; color: #225cd0; }
+.wf-icon.check { background: #dcf6ee; color: #087960; }
+.wf-icon.review { background: #eee6ff; color: #7444b6; }
+.wf-title { min-width: 0; flex: 1; }
+.wf-title strong, .wf-title small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.wf-title strong { font-size: 14px; font-weight: 600; }
+.wf-title small, .wf-end small { font-size: 12px; font-weight: 400; color: var(--label); margin-top: 4px; }
+.wf-index { font: 11px var(--mono); color: #72819c; }
+.wf-controls { display: flex; }
+.wf-controls button { font-size: 16px; padding: 4px 6px; color: #5a6984; }
+.wf-controls button:hover { background: #e3e9f4; }
+.wf-controls button:disabled, #view-workflows button:disabled { opacity: .38; cursor: default; }
+.wf-add { display:flex; gap:6px; position:relative; flex-wrap:wrap; margin:0 0 20px; }
+.wf-add button { padding: 7px 10px; color: #415979; font-weight: 550; }
+.wf-end { display: flex; align-items: center; padding: 14px 0 14px 23px; gap: 13px; font-weight: 600; }
+.wf-end small { margin-top: 0; }
+.wf-foot, #wf-note { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 16px 28px; font-size: 12px; color: var(--label); }
+#wf-installed { display: flex; gap: 20px; }
+#wf-installed span:before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius:50%; background:#e88a24; }
+#wf-installed .found:before { background: #059669; }
+#wf-note, #wf-error { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--red); }
+#wf-note:empty,#wf-error:empty { display:none; }
+#wf-note.valid { color:var(--green); }
+#wf-code { width: min(680px,94vw); margin:auto; border:1px solid var(--border); border-radius:10px; color:var(--text); box-shadow:var(--shadow); }
+#wf-code::backdrop { background: #13204455; }
+#wf-source { display:block; width:100%; border:0; padding:18px 22px; height: min(480px,55vh); font:13px/1.65 var(--mono); resize:vertical; background:#f8fafc; }
+#wf-error { padding: 12px; max-height:120px; overflow:auto; font-size:12px; }
+#wf-fields p { font-size:12px; color:var(--label); line-height:1.55; }
+@media (max-width:1050px) {
+  .wf-split { grid-template-columns: minmax(0,1fr) minmax(300px,1fr); }
+  .wf-inspector,.wf-flow { padding: 18px 14px; }
+  .wf-end { flex-wrap: wrap; }
+  .wf-controls { flex-direction:column; }
+  .wf-controls button { padding:1px 7px; }
+}
+@media(max-width:900px) {
+  .wf-split, .wf-settings { grid-template-columns: minmax(0,1fr); }
+  .wf-settings,#toolbar-workflows,.wf-foot { padding:14px; }
+  .wf-inspector { border-left:none; border-top:1px solid var(--line); }
+  .wf-include { padding: 0 14px 14px; }
+  .wf-controls { flex-direction: row; }
+  .sidebar-footer { display:none; }
+}
+#view-workflows [hidden] { display: none; }
+.wf-icon.branch { background:#fff0d8; color:#a85700; }
+.wf-icon.parallel { background:#e1f3ff; color:#00658e; }
+#wf-back { margin-right:10px; }
+#wf-path { overflow-wrap:anywhere; }
+.wf-routes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.wf-route { cursor:pointer; text-align:left; background:#f7f9fc; padding:14px; border-radius:6px; border:1px solid var(--line); color:var(--ink); font:13px var(--font); }
+.wf-route:hover { background:#eaf1ff; border-color:#c4d8ff; }
+.wf-route strong { color:#2159d3; }
+.wf-route span, .wf-lane small { display:block; color:var(--label); margin-top:6px; overflow-wrap:anywhere; }
+.wf-lanes { border-left:2px solid #cbd7e8; padding-left:14px; }
+.wf-lane { position:relative; display:grid; grid-template-columns:minmax(0,1fr) auto auto; column-gap:8px; align-items:center; margin-bottom:14px; }
+.wf-lane:before { content:''; position:absolute; width:14px; height:2px; background:#cbd7e8; left:-14px; top:17px; }
+.wf-lane small { grid-column:1/-1; font-size:12px; }
+.wf-lane button { padding:8px; }
+.wf-lane button:last-of-type { font-size:16px; }

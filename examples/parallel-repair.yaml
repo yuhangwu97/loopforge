@@ -1,0 +1,29 @@
+version: 1
+name: Parallel repair and review
+sandbox: true
+timeout: 120
+steps:
+  - name: Repair and preflight
+    concurrency: 2
+    parallel:
+      - name: Repair
+        steps:
+          - name: Fix failing tests
+            strategy: fix
+            model: codex
+            goal: Preserve public interfaces and do not weaken tests.
+            evaluation: python -m pytest -q -x
+            max_rounds: 3
+      - name: Preflight
+        steps:
+          - name: Locate tests
+            condition: test -d tests
+            then:
+              - name: Compile test suite
+                command: python -m compileall -q tests
+            otherwise:
+              - name: Compile Python files
+                command: python -m compileall -q .
+    verify: python -m pytest -q
+  - name: Review final patch
+    review_model: claude-code

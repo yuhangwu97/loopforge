@@ -1,6 +1,12 @@
 """CLI Entry Point."""
 
+import asyncio
+import os
+from pathlib import Path
+from typing import Annotated
+
 import typer
+from dotenv import load_dotenv
 from rich.console import Console
 
 app = typer.Typer(name="loopforge", help="AI-powered engineering loop engine")
@@ -9,14 +15,14 @@ console = Console()
 
 @app.command()
 def serve(
-    host: str = "0.0.0.0",
+    host: str = "127.0.0.1",
     port: int = 8848,
     reload: bool = False,
 ):
     """Start LoopForge as a background service (FastAPI + worker)."""
     import uvicorn
 
-    console.print(f"[bold green]LoopForge v0.1.0[/]")
+    console.print("[bold green]LoopForge v0.1.0[/]")
     console.print(f"  API:  http://{host}:{port}")
     console.print(f"  Docs: http://{host}:{port}/docs")
     console.print(f"  Health: http://{host}:{port}/health")
@@ -32,55 +38,131 @@ def serve(
 
 @app.command()
 def run(
-    strategy: str = typer.Option(..., help="Strategy name: fix, optimize, refactor"),
+    strategy: str = typer.Option(
+        ..., help="Strategy name: fix, optimize, refactor, generate, review"
+    ),
     target: str = typer.Option(..., help="Target path or directory"),
-    eval_cmd: str = typer.Option("pytest", help="Evaluation command to run"),
+    sandbox: bool = typer.Option(False, "--sandbox", help="Run checks in Docker"),
+    review: bool = typer.Option(False, "--review", help="Review each diff before writing"),
+    model: str = typer.Option("", help="Override LOOPFORGE_MODEL"),
+    eval_cmd: str = typer.Option(
+        "pytest", "--eval", "--eval-cmd", help="Evaluation command to run"
+    ),
     max_rounds: int = typer.Option(10, help="Maximum loop rounds"),
     threshold: float = typer.Option(0.9, help="Score threshold to stop (0-1)"),
 ):
     """Run a one-shot loop task (no server needed)."""
-    import asyncio
-    from loopforge.db import init_db, save_loop
     from loopforge.engine import LoopEngine
-    from loopforge.models import LoopState, LoopConfig, TargetSpec, Constraints
-
-    init_db()
+    from loopforge.models import Constraints, LoopConfig, LoopState, TargetSpec
 
     config = LoopConfig(
         name=f"{strategy}-{target.replace('/', '-')}",
         strategy=strategy,
+        llm_model=model or os.getenv("LOOPFORGE_MODEL", "claude-sonnet-5"),
         target=TargetSpec(path=target),
         constraints=Constraints(
             max_rounds=max_rounds,
+            require_approval=review,
+            sandbox=sandbox,
             evaluation=eval_cmd,
             threshold=threshold,
         ),
     )
 
-    state = LoopState(config=config)
+    _execute(LoopEngine(LoopState(config=config)))
+
+
+@app.command()
+def workflow(
+    file: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    target: Annotated[Path, typer.Option("--target", exists=True, file_okay=False)] = Path("."),
+    include: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--include",
+            help="Also copy this untracked file relative to the repository root. Repeat for multiple files.",
+        ),
+    ] = None,
+    sandbox: bool = typer.Option(False, "--sandbox", help="Require Docker for every check"),
+    resume: str | None = typer.Option(None, "--resume", help="Retry a failed workflow by ID"),
+    validate: bool = typer.Option(False, "--validate", help="Check YAML without running steps"),
+):
+    """Run a YAML workflow in isolated copies of tracked files and review the final diff."""
+    import yaml
+
+    from loopforge import db
+    from loopforge.models import LoopStatus
+    from loopforge.workflow import Workflow, execute
+
+    def report(text: str):
+        console.print(text, markup=False, highlight=False)
+
+    def confirm(diff: str) -> bool:
+        report(diff)
+        try:
+            return typer.confirm(
+                "Apply these verified changes to the original project?", default=False
+            )
+        except typer.Abort:
+            return False
+
+    try:
+        spec = Workflow.read(file)
+        if sandbox:
+            spec.sandbox = True
+        if validate:
+            report(f"Valid workflow: {spec.name} · {len(spec.steps)} steps")
+            return
+        db.init_db()
+        state = asyncio.run(execute(spec, target, resume, confirm, report, tuple(include or ())))
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    for error in state.errors:
+        report(error)
+    report(f"{state.status.value} · {state.total_tokens} tokens")
+    if state.status != LoopStatus.DONE:
+        raise typer.Exit(1)
+
+
+@app.command()
+def demo():
+    """Try a checked edit in a temporary folder, without an API key."""
+    from loopforge.demo import DemoEngine
+
+    _execute(DemoEngine())
+
+
+async def _confirm(request):
+    console.print(f"Before (exit {request.baseline_exit_code})")
+    console.print(request.baseline_output, markup=False, highlight=False)
+    console.print(request.diff, markup=False, highlight=False)
+    return typer.confirm("Apply this change?", default=False)
+
+
+def _execute(engine):
+    from loopforge.db import init_db, save_loop
+    from loopforge.models import LoopStatus
+
+    init_db()
+    engine.reviewer = _confirm
+    engine.checkpoint = save_loop
+    config = engine.state.config
+    console.print(f"{config.name} · {config.constraints.evaluation}", markup=False)
+    state = asyncio.run(engine.run())
     save_loop(state)
-
-    console.print(f"[bold]Strategy:[/] {strategy}")
-    console.print(f"[bold]Target:[/] {target}")
-    console.print(f"[bold]Eval:[/] {eval_cmd}")
-    console.print(f"[bold]Max rounds:[/] {max_rounds}")
-    console.print()
-
-    engine = LoopEngine(state)
-
-    async def run_loop():
-        result = await engine.run()
-        console.print(f"\n[bold]Done:[/] {result.status.value}")
-        console.print(f"Rounds: {result.current_round}")
-        console.print(f"Best score: {result.best_score}")
-        if result.errors:
-            console.print(f"\n[red]Errors:[/]")
-            for e in result.errors:
-                console.print(f"  - {e}")
-        return result
-
-    final_state = asyncio.run(run_loop())
-    save_loop(final_state)
+    for record in state.rounds:
+        if record.exit_code is not None:
+            console.print(
+                f"Round {record.round_number} · exit {record.exit_code} · {record.decision.value}"
+            )
+            console.print(record.evaluation_output, markup=False, highlight=False)
+    console.print(
+        f"{state.status.value} · best {state.best_score:.2f} · {state.total_tokens} tokens"
+    )
+    for error in state.errors:
+        console.print(error, style="red", markup=False)
+    if state.status != LoopStatus.DONE:
+        raise typer.Exit(1)
 
 
 @app.command()
@@ -91,15 +173,15 @@ def bot(
     """Start a GitHub bot server — listens for PR webhooks and auto-fixes code."""
     import uvicorn
 
-    console.print(f"[bold green]LoopForge GitHub Bot[/]")
+    console.print("[bold green]LoopForge GitHub Bot[/]")
     console.print(f"  Repo: {repo}")
     console.print(f"  Webhook URL: http://<host>:{port}/api/v1/webhook/github")
     console.print()
     console.print("Configure this URL in your GitHub repo settings:")
-    console.print(f"  Settings → Webhooks → Add webhook")
+    console.print("  Settings → Webhooks → Add webhook")
     console.print(f"  Payload URL: http://<your-server>:{port}/api/v1/webhook/github")
-    console.print(f"  Content type: application/json")
-    console.print(f"  Events: Pull requests")
+    console.print("  Content type: application/json")
+    console.print("  Events: Pull requests")
 
     uvicorn.run(
         "loopforge.server:app",
@@ -123,7 +205,7 @@ def worker(
         console.print("  e.g. docker run -d -p 6379:6379 redis:7")
         raise typer.Exit(1)
 
-    console.print(f"[bold green]Starting LoopForge worker[/]")
+    console.print("[bold green]Starting LoopForge worker[/]")
     console.print(f"  Broker: {celery_app.conf.broker_url}")
     console.print(f"  Concurrency: {concurrency}")
 
@@ -146,4 +228,5 @@ def strategies():
 
 
 def cli():
+    load_dotenv(".env")
     app()

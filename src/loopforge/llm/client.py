@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import os
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
+from loopforge.llm.providers.cli import COMMANDS, CLIProvider
 from loopforge.llm.types import LLMMessage, LLMResponse, LLMStreamChunk
 
 
@@ -20,7 +22,8 @@ class LLMClient:
         self._providers: dict[str, Any] = {}
         self._tokens_in: int = 0
         self._tokens_out: int = 0
-        self._init_providers()
+        if self.model.partition(":")[0] not in COMMANDS:
+            self._init_providers()
 
     @property
     def total_tokens(self) -> int:
@@ -39,6 +42,7 @@ class LLMClient:
         api_key = os.getenv("ANTHROPIC_API_KEY")
         if api_key:
             from loopforge.llm.providers.claude import ClaudeProvider
+
             self._providers["claude"] = ClaudeProvider(api_key=api_key)
             self._providers["anthropic"] = self._providers["claude"]
 
@@ -46,19 +50,24 @@ class LLMClient:
         api_key = os.getenv("OPENAI_API_KEY")
         if api_key:
             from loopforge.llm.providers.openai import OpenAIProvider
+
             self._providers["openai"] = OpenAIProvider(api_key=api_key)
 
         # DeepSeek
         api_key = os.getenv("DEEPSEEK_API_KEY")
         if api_key:
             from loopforge.llm.providers.deepseek import DeepSeekProvider
+
             self._providers["deepseek"] = DeepSeekProvider(api_key=api_key)
 
     def _resolve(self, model: str | None = None) -> tuple[Any, str]:
         m = model or self.model
+        runner = m.partition(":")[0]
+        if runner in COMMANDS:
+            return CLIProvider(runner), m
 
         # Claude
-        if m.startswith("claude") or m.startswith("anthropic"):
+        if m.startswith(("claude", "anthropic")):
             if "claude" not in self._providers:
                 raise RuntimeError(
                     "Claude model requested but ANTHROPIC_API_KEY not set. "
@@ -76,7 +85,7 @@ class LLMClient:
             return self._providers["deepseek"], m
 
         # OpenAI (and compatible: gpt-*, o1-*, o3-*, etc.)
-        if m.startswith("gpt") or m.startswith("o1") or m.startswith("o3") or m.startswith("openai"):
+        if m.startswith(("gpt", "o1", "o3", "openai")):
             if "openai" not in self._providers:
                 raise RuntimeError(
                     "OpenAI model requested but OPENAI_API_KEY not set. "
@@ -87,7 +96,7 @@ class LLMClient:
         raise ValueError(
             f"Unknown model: {m}. "
             f"Available providers: {list(self._providers.keys())}. "
-            "Supported prefixes: claude-, anthropic-, deepseek-, gpt-, o1-, o3-"
+            "Supported CLIs: codex, claude-code. Model prefixes: claude-, anthropic-, deepseek-, gpt-, o1-, o3-"
         )
 
     async def chat(
@@ -140,12 +149,6 @@ class LLMClient:
             yield chunk
 
 
-# Global singleton
-_client: LLMClient | None = None
-
-
 def get_llm(model: str | None = None) -> LLMClient:
-    global _client
-    if _client is None:
-        _client = LLMClient(model=model)
-    return _client
+    """Keep model routing and usage counters private to one loop."""
+    return LLMClient(model=model)

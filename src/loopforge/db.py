@@ -7,8 +7,7 @@ import os
 import sqlite3
 from typing import Any
 
-from loopforge.models import Constraints, LoopConfig, LoopState, LoopStatus, TargetSpec
-
+from loopforge.models import LoopConfig, LoopState, LoopStatus
 
 DB_PATH = os.getenv("LOOPFORGE_DB", "loopforge.db")
 
@@ -151,22 +150,26 @@ def load_loop(loop_id: str) -> LoopState | None:
 def list_loops(status: str | None = None) -> list[dict[str, Any]]:
     """List loops, optionally filtered by status."""
     with get_conn() as conn:
+        query = """
+            SELECT id, name, config_json, status, current_round, best_score, total_tokens,
+                   created_at, COALESCE(
+                       json_extract(errors_json, '$[#-1]'),
+                       json_extract(rounds_json, '$[#-1].actions[#-1].description'),
+                       json_extract(rounds_json, '$[#-1].plan'), ''
+                   ) AS last_action
+            FROM loops
+        """
         if status:
-            rows = conn.execute(
-                "SELECT id, name, config_json, status, current_round, best_score, total_tokens, created_at "
-                "FROM loops WHERE status = ? ORDER BY created_at DESC",
-                (status,),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT id, name, config_json, status, current_round, best_score, total_tokens, created_at "
-                "FROM loops ORDER BY created_at DESC"
-            ).fetchall()
+            query += " WHERE status = ?"
+        rows = conn.execute(
+            query + " ORDER BY created_at DESC", (status,) if status else ()
+        ).fetchall()
 
         return [
             {
                 "id": r["id"],
                 "name": r["name"],
+                "last_action": r["last_action"][:240],
                 "strategy": LoopConfig.model_validate_json(r["config_json"]).strategy,
                 "status": r["status"],
                 "current_round": r["current_round"],
@@ -186,25 +189,6 @@ def delete_loop(loop_id: str):
 
 
 def load_rounds(loop_id: str) -> list[dict[str, Any]]:
-    """Load all rounds for a loop."""
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM rounds WHERE loop_id = ? ORDER BY round_number",
-            (loop_id,),
-        ).fetchall()
-
-        return [
-            {
-                "id": r["id"],
-                "round_number": r["round_number"],
-                "plan": r["plan"],
-                "actions": json.loads(r["actions_json"]),
-                "score": r["score"],
-                "evaluation_output": r["evaluation_output"],
-                "decision": r["decision"],
-                "tokens_used": r["tokens_used"],
-                "started_at": r["started_at"],
-                "finished_at": r["finished_at"],
-            }
-            for r in rows
-        ]
+    """Use the same complete round records as the API, including review evidence."""
+    state = load_loop(loop_id)
+    return [record.model_dump(mode="json") for record in state.rounds] if state else []

@@ -4,35 +4,51 @@ from __future__ import annotations
 
 import asyncio
 import os
-from typing import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from loopforge.db import delete_loop, init_db, list_loops, load_loop, save_loop
-from loopforge.engine import LoopEngine
+from loopforge.demo import DemoEngine
 from loopforge.models import (
     CreateLoopRequest,
     LoopState,
     LoopStatus,
     LoopSummary,
+    ReviewDecision,
     StrategyInfo,
 )
 from loopforge.strategy.registry import list_strategies
 from loopforge.worker import get_worker
+from loopforge.workflow_api import router as workflows
+
+
+@asynccontextmanager
+async def lifespan(app):
+    init_db()
+    try:
+        yield
+    finally:
+        await get_worker().shutdown()
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="LoopForge",
     description="AI-powered engineering loop engine",
     version="0.1.0",
 )
 
 
-@app.on_event("startup")
-async def startup():
-    init_db()
-
+app.include_router(workflows)
+app.mount(
+    "/assets",
+    StaticFiles(directory=os.path.join(os.path.dirname(__file__), "dashboard")),
+    name="assets",
+)
 
 # ── Health ───────────────────────────────────────────────────────────
 
@@ -46,7 +62,7 @@ async def health():
 
 
 @app.get("/", response_class=HTMLResponse)
-async def dashboard():
+def dashboard():
     dashboard_path = os.path.join(os.path.dirname(__file__), "dashboard", "index.html")
     with open(dashboard_path) as f:
         return f.read()
@@ -78,15 +94,45 @@ async def create_loop(req: CreateLoopRequest) -> dict:
     return {"id": state.id, "status": state.status.value}
 
 
+@app.post("/api/v1/demo", status_code=201)
+async def demo() -> dict:
+    engine = DemoEngine()
+    save_loop(engine.state)
+    get_worker().run_in_process(engine)
+    return {"id": engine.state.id}
+
+
+@app.post("/api/v1/loops/{loop_id}/review")
+async def review_loop(loop_id: str, decision: ReviewDecision) -> dict:
+    if not get_worker().review(loop_id, decision):
+        raise HTTPException(409, "This edit is no longer awaiting approval")
+    return {"approved": decision.approve}
+
+
 @app.get("/api/v1/loops")
 async def get_loops(status: str | None = None) -> list[LoopSummary]:
-    loops = list_loops(status=status)
-    return [LoopSummary(**l) for l in loops]
+    summaries = []
+    for row in list_loops():
+        active = get_worker().active(row["id"])
+        if active:
+            row.update(
+                status=active.status,
+                current_round=active.current_round,
+                best_score=active.best_score,
+                total_tokens=active.total_tokens,
+            )
+            if active.pending_review:
+                row["last_action"] = active.pending_review.goal
+            elif active.config.strategy == "workflow":
+                row["last_action"] = active.config.metadata.get("current_step", "")
+        if not status or status == row["status"]:
+            summaries.append(LoopSummary(**row))
+    return summaries
 
 
 @app.get("/api/v1/loops/{loop_id}")
 async def get_loop(loop_id: str) -> LoopState:
-    state = load_loop(loop_id)
+    state = get_worker().active(loop_id) or load_loop(loop_id)
     if not state:
         raise HTTPException(404, "Loop not found")
     return state
@@ -116,7 +162,8 @@ async def stop_loop(loop_id: str) -> dict:
 @app.delete("/api/v1/loops/{loop_id}")
 async def remove_loop(loop_id: str) -> dict:
     worker = get_worker()
-    worker.cancel_loop(loop_id)
+    if worker.active(loop_id):
+        raise HTTPException(409, "Stop the task before deleting it")
     delete_loop(loop_id)
     return {"status": "deleted"}
 
@@ -127,6 +174,13 @@ async def remove_loop(loop_id: str) -> dict:
 @app.get("/api/v1/loops/{loop_id}/events")
 async def loop_events(loop_id: str) -> EventSourceResponse:
     worker = get_worker()
+    state = await get_loop(loop_id)
+    if state.status in (LoopStatus.DONE, LoopStatus.FAILED, LoopStatus.CANCELLED):
+
+        async def finished():
+            yield {"event": "loop_done", "data": state.model_dump_json()}
+
+        return EventSourceResponse(finished())
     queue = worker.get_queue(loop_id)
 
     async def event_stream():
@@ -137,6 +191,8 @@ async def loop_events(loop_id: str) -> EventSourceResponse:
                     "event": event.event,
                     "data": event.model_dump_json(),
                 }
+                if event.event == "loop_done":
+                    return
             except asyncio.TimeoutError:
                 yield {"event": "ping", "data": "{}"}
 
@@ -157,12 +213,10 @@ async def github_webhook(request: dict):
 
     repo_name = request.get("repository", {}).get("full_name", "unknown")
     pr_number = pr.get("number", 0)
-    pr_title = pr.get("title", "")
-    clone_url = pr.get("head", {}).get("repo", {}).get("clone_url", "")
     branch = pr.get("head", {}).get("ref", "")
 
     # Create a fix loop for this PR
-    from loopforge.models import LoopState, LoopConfig, TargetSpec, Constraints
+    from loopforge.models import Constraints, LoopConfig, LoopState, TargetSpec
 
     config = LoopConfig(
         name=f"pr-{repo_name}-#{pr_number}",
@@ -170,7 +224,7 @@ async def github_webhook(request: dict):
         target=TargetSpec(path=f"/tmp/loopforge_pr/{repo_name}/{pr_number}", language="auto"),
         constraints=Constraints(
             max_rounds=5,
-            evaluation=f"cd /tmp/loopforge_pr/{repo_name}/{pr_number} && python3 -m pytest 2>&1 || true",
+            evaluation="python3 -m pytest",
             threshold=0.9,
         ),
         llm_model=os.getenv("LOOPFORGE_MODEL", "deepseek-chat"),

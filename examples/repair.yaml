@@ -1,0 +1,13 @@
+version: 1
+name: Python repair and independent review
+timeout: 300
+steps:
+  - name: Repair failing tests
+    strategy: fix
+    evaluation: PYTHONPATH=src python -m pytest -q -x
+    max_rounds: 5
+    model: deepseek-chat
+  - name: Test the full suite
+    command: PYTHONPATH=src python -m pytest -q
+  - name: Inspect final patch
+    review_model: gpt-4o

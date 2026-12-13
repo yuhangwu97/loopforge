@@ -38,6 +38,7 @@ def run_loop_task(self, loop_id: str):
         return {"error": f"Loop {loop_id} not found"}
 
     engine = LoopEngine(state)
+    engine.checkpoint = save_loop
 
     try:
         result = asyncio.run(engine.run())
@@ -56,11 +57,11 @@ def run_loop_task(self, loop_id: str):
 
 def is_redis_available() -> bool:
     """Check if Redis is reachable."""
-    try:
-        import redis
+    import redis
 
+    try:
         r = redis.Redis.from_url(REDIS_URL, socket_connect_timeout=2)
         r.ping()
         return True
-    except Exception:
+    except (redis.RedisError, ValueError, OSError):
         return False

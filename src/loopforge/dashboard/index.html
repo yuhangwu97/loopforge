@@ -197,7 +197,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow: auto;
   box-shadow: var(--shadow-sm);
 }
 
@@ -275,42 +275,30 @@ tbody tr.selected td { background: var(--blue-bg); }
 }
 .task-name:hover { text-decoration: underline; }
 
-.detail-row td { padding: 0 !important; background: var(--gray-bg); border-bottom: 2px solid var(--border); }
+.detail-row > td { padding: 0 !important; background: var(--gray-bg); border-bottom: 2px solid var(--border); }
 
 .detail-panel {
   padding: 16px 24px;
 }
 
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-  margin-bottom: 20px;
+.run-info, .review-controls {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px;
 }
-
-.detail-stat {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 12px 16px;
+.run-info { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.review-controls strong { margin-right: auto; }
+.review-controls { border-top: 1px solid var(--border); padding-top: 14px; }
+.detail-panel pre {
+  padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 320px; overflow: auto; background: var(--surface); font: 12px/1.65 var(--mono);
+  margin: 6px 0 12px; border-left: 2px solid var(--border);
 }
-
-.detail-stat-label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.detail-stat-value {
-  font-family: var(--mono);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--text);
-}
-
+.detail-panel details summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
+.diff-add, .diff-remove { display: block; }
+.diff-add { background: var(--green-bg); color: var(--green); }
+.diff-remove { background: var(--red-bg); color: var(--red); }
+.detail-panel td { overflow-wrap: anywhere; }
+.badge { white-space: nowrap; }
+.btn-review { color: var(--amber); background: var(--amber-bg); border-color: transparent; }
 .detail-rounds-title {
   font-size: 11px;
   font-weight: 600;
@@ -440,9 +428,10 @@ tbody tr.selected td { background: var(--blue-bg); }
   .sidebar-item { padding: 6px 10px; font-size: 12px; }
   .content { padding: 12px; }
   .toolbar { padding: 10px 12px; gap: 6px; }
-  .detail-grid { grid-template-columns: 1fr 1fr; }
+  .detail-panel { padding: 12px; }
 }
 </style>
+<link rel="stylesheet" href="/assets/workflows.css">
 </head>
 <body>
 
@@ -450,11 +439,14 @@ tbody tr.selected td { background: var(--blue-bg); }
 <aside class="sidebar">
   <div class="sidebar-brand">LoopForge</div>
   <nav class="sidebar-nav">
-    <button class="sidebar-item active" onclick="switchView('tasks')">
+    <button class="sidebar-item active" data-view="tasks" onclick="switchView('tasks')">
       <span class="icon">&#9632;</span> Tasks
       <span class="badge" id="task-count">0</span>
     </button>
-    <button class="sidebar-item" onclick="switchView('strategies')">
+    <button class="sidebar-item" data-view="workflows" onclick="switchView('workflows')">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/><path d="M5 8v5q0 2 2 2h5"/></svg> Workflows
+    </button>
+    <button class="sidebar-item" data-view="strategies" onclick="switchView('strategies')">
       <span class="icon">&#9881;</span> Strategies
     </button>
   </nav>
@@ -466,12 +458,63 @@ tbody tr.selected td { background: var(--blue-bg); }
   <!-- Toolbar -->
   <div class="toolbar" id="toolbar-tasks">
     <span class="toolbar-title">Tasks</span>
+    <button class="btn btn-secondary" onclick="runDemo()" title="Try a fix in a temporary folder without an API key">Try demo</button>
     <button class="btn btn-primary" onclick="openDialog()">+ New Task</button>
     <button class="btn btn-ghost btn-sm" onclick="refresh()" title="Refresh">&#8635;</button>
   </div>
   <div class="toolbar hidden" id="toolbar-strategies">
     <span class="toolbar-title">Strategies</span>
   </div>
+
+  <div class="toolbar hidden" id="toolbar-workflows">
+    <span class="toolbar-title">Workflow editor</span>
+    <select id="wf-library" aria-label="Load workflow" class="select"></select>
+    <button class="btn btn-secondary" id="wf-save">Save</button>
+    <button class="btn btn-secondary" id="wf-yaml">YAML</button>
+    <button class="btn btn-secondary" id="wf-validate">Validate</button>
+    <button class="btn btn-primary" id="wf-run"><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg> Run workflow</button>
+  </div>
+  <section id="view-workflows" class="hidden">
+    <div class="wf-settings">
+      <label>Workflow name<input class="input" id="wf-name" maxlength="150"></label>
+      <label>Git repository root<input class="input" id="wf-target" placeholder="/path/to/project"></label>
+      <label>Run checks in<select class="select" id="wf-sandbox"><option value="host">Host shell</option><option value="docker">Docker sandbox</option></select></label>
+      <label>Timeout (s)<input class="input" id="wf-timeout" type="number" min="1"></label>
+    </div>
+    <details class="wf-include"><summary>Include untracked files</summary>
+      <label>One repository-relative path per line<textarea class="input" id="wf-files" rows="2" placeholder="src/new_file.py"></textarea></label>
+    </details>
+    <div class="wf-split">
+      <div class="wf-flow">
+        <div class="wf-heading"><button class="btn btn-secondary" id="wf-back" hidden>← Back</button><span id="wf-path">Execution order</span> <span id="wf-count"></span></div>
+        <div id="wf-list"></div>
+        <div class="wf-add">
+          <button class="btn btn-secondary" data-add="loop">+ Agent</button>
+          <button class="btn btn-secondary" data-add="check">+ Check</button>
+          <button class="btn btn-secondary" data-add="branch">+ Branch</button>
+          <button class="btn btn-secondary" data-add="parallel">+ Parallel</button>
+          <button class="btn btn-secondary" data-add="review">+ Review</button>
+        </div>
+        <div class="wf-end"><svg width="16" height="16" fill="none" viewBox="0 0 20 20" stroke="currentColor" stroke-width="1.6"><path d="m3 10 4 4 10-10M3 17h14"/></svg> Approve final diff <small>When files change</small></div>
+      </div>
+      <div class="wf-inspector">
+        <div class="wf-heading" id="wf-edit-label"></div>
+        <div id="wf-fields"></div>
+      </div>
+    </div>
+    <div class="wf-foot"><span id="wf-installed"></span><span id="wf-environment"></span></div>
+    <div id="wf-note" role="status"></div>
+  </section>
+  <dialog id="wf-code">
+    <div class="dialog-header"><strong>Workflow YAML</strong><button class="dialog-close" id="wf-close" aria-label="Close YAML">&times;</button></div>
+    <textarea id="wf-source" spellcheck="false" aria-label="Workflow YAML"></textarea>
+    <div id="wf-error" role="alert"></div>
+    <div class="dialog-footer"><input type="file" id="wf-upload" accept=".yml,.yaml,.json" hidden>
+      <button class="btn btn-secondary" id="wf-import">Open file</button>
+      <button class="btn btn-secondary" id="wf-export">Download</button>
+      <button class="btn btn-primary" id="wf-apply">Apply YAML</button>
+    </div>
+  </dialog>
 
   <!-- Tasks view -->
   <div class="content" id="view-tasks">
@@ -494,7 +537,7 @@ tbody tr.selected td { background: var(--blue-bg); }
     <div class="empty-state" id="empty">
       <div class="empty-state-icon">&#9744;</div>
       <div class="empty-state-text">No tasks yet</div>
-      <div class="empty-state-hint">Click "+ New Task" to create one.</div>
+      <div class="empty-state-hint">Try the demo to review a patch and run a real check. No API key needed.</div>
     </div>
   </div>
 
@@ -528,12 +571,16 @@ tbody tr.selected td { background: var(--blue-bg); }
             <option value="fix">fix</option>
             <option value="optimize">optimize</option>
             <option value="refactor">refactor</option>
+            <option value="generate">generate</option>
+            <option value="review">review</option>
           </select>
         </div>
         <div class="form-group">
           <label class="form-label">Model</label>
           <select class="select" id="dlg-model" style="width:100%">
-            <option value="deepseek-chat">deepseek-chat</option>
+            <option value="codex">Codex CLI</option>
+            <option value="claude-code">Claude Code CLI</option>
+            <option selected value="deepseek-chat">deepseek-chat</option>
             <option value="claude-sonnet-5">claude-sonnet-5</option>
             <option value="gpt-4o">gpt-4o</option>
           </select>
@@ -546,7 +593,7 @@ tbody tr.selected td { background: var(--blue-bg); }
       <div class="form-group">
         <label class="form-label">Evaluation Command</label>
         <input class="input" id="dlg-eval" placeholder="pytest" style="width:100%">
-        <div class="form-hint">Runs after each round. Exit 0 + clean output = high score.</div>
+        <div class="form-hint">Checks run before and after edits. Use trusted commands only. Docker requires a local sandbox image.</div>
       </div>
       <div class="form-row">
         <div class="form-group">
@@ -558,6 +605,8 @@ tbody tr.selected td { background: var(--blue-bg); }
           <input class="input" id="dlg-threshold" type="number" value="0.9" min="0" max="1" step="0.05" style="width:100%">
         </div>
       </div>
+      <label><input type="checkbox" id="dlg-sandbox"> Run checks in Docker (offline)</label>
+      <label><input type="checkbox" id="dlg-review"> Review each diff before writing</label>
     </div>
     <div class="dialog-footer">
       <button class="btn btn-secondary" onclick="closeDialog()">Cancel</button>
@@ -573,17 +622,21 @@ tbody tr.selected td { background: var(--blue-bg); }
 const BASE = '';
 let eventSources = {};
 let selectedId = null;
+let refreshId = 0;
+let detailId = 0;
+let rendered = "";
 
 // ── Views ──────────────────────────────────────────
 
 function switchView(view) {
-  document.querySelectorAll('.sidebar-item').forEach(el => el.classList.remove('active'));
-  event.target.classList.add('active');
-  document.getElementById('view-tasks').classList.toggle('hidden', view !== 'tasks');
-  document.getElementById('view-strategies').classList.toggle('hidden', view !== 'strategies');
-  document.getElementById('toolbar-tasks').classList.toggle('hidden', view !== 'tasks');
-  document.getElementById('toolbar-strategies').classList.toggle('hidden', view !== 'strategies');
+  document.querySelectorAll('[data-view]').forEach(el => {
+    const active = el.dataset.view === view;
+    el.classList.toggle('active', active);
+    for (const prefix of ['view-', 'toolbar-']) document.getElementById(prefix + el.dataset.view).classList.toggle('hidden', !active);
+  });
   if (view === 'strategies') loadStrategies();
+  if (view === 'workflows') workflowEditor.connect();
+  if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
 }
 
 // ── Dialog ─────────────────────────────────────────
@@ -611,18 +664,50 @@ function toast(msg, type) {
 // ── Data ───────────────────────────────────────────
 
 async function refresh() {
+  const version = ++refreshId;
   try {
     const res = await fetch(BASE + '/api/v1/loops');
     if (!res.ok) throw new Error(res.statusText);
     const loops = await res.json();
-    renderTable(loops);
+    if (version !== refreshId) return;
+    const key = JSON.stringify(loops);
+    if (key !== rendered) {
+      rendered = key;
+      renderTable(loops);
+      if (selectedId) showDetail(selectedId);
+    }
     document.getElementById('task-count').textContent = loops.length;
   } catch(e) {
     toast('Failed to load tasks', 'error');
   }
 }
 
+async function runDemo() {
+  try {
+    const response = await fetch('/api/v1/demo', {method:'POST'});
+    if (!response.ok) throw new Error(response.statusText);
+    selectedId = (await response.json()).id;
+    await refresh();
+  } catch(e) { toast(e.message, 'error'); }
+}
+
+async function submitReview(loopId, id, approve) {
+  try {
+    const response = await fetch('/api/v1/loops/' + loopId + '/review', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({id, approve})
+    });
+    if (!response.ok) throw new Error('This edit is no longer awaiting approval.');
+    toast(approve ? 'Approved. Applying changes…' : 'Rejected. No edit applied.', 'info');
+  } catch(e) { toast(e.message, 'error'); }
+  await refresh();
+}
+
 async function createTask() {
+  if (!document.getElementById('dlg-target').value.trim()) {
+    toast('Choose a target path', 'error');
+    return;
+  }
   const body = {
     config: {
       name: document.getElementById('dlg-name').value || 'untitled',
@@ -630,8 +715,10 @@ async function createTask() {
       target: { path: document.getElementById('dlg-target').value, language: 'python' },
       constraints: {
         max_rounds: parseInt(document.getElementById('dlg-rounds').value) || 10,
-        evaluation: document.getElementById('dlg-eval').value || 'true',
-        threshold: parseFloat(document.getElementById('dlg-threshold').value) || 0.9,
+        evaluation: document.getElementById('dlg-eval').value || 'pytest',
+        sandbox: document.getElementById('dlg-sandbox').checked,
+        require_approval: document.getElementById('dlg-review').checked,
+        threshold: parseFloat(document.getElementById('dlg-threshold').value || '0.9'),
       },
       llm_model: document.getElementById('dlg-model').value,
     }
@@ -647,7 +734,7 @@ async function createTask() {
     const data = await res.json();
     closeDialog();
     toast('Task created', 'success');
-    listen(data.id);
+    selectedId = data.id;
     refresh();
   } catch(e) {
     toast('Failed: ' + e.message, 'error');
@@ -670,6 +757,7 @@ async function loadStrategies() {
 function listen(loopId) {
   if (eventSources[loopId]) return;
   const es = new EventSource(BASE + '/api/v1/loops/' + loopId + '/events');
+  es.addEventListener('approval_required', () => refresh());
   es.addEventListener('round_end', () => refresh());
   es.addEventListener('loop_done', () => { refresh(); es.close(); delete eventSources[loopId]; });
   es.onerror = () => { es.close(); delete eventSources[loopId]; refresh(); };
@@ -704,18 +792,23 @@ function timeAgo(iso) {
   return Math.floor(diff/86400) + 'd ago';
 }
 
-function lastAction(loop) {
-  if (!loop.rounds || !loop.rounds.length) return '—';
-  const last = loop.rounds[loop.rounds.length - 1];
-  if (last.actions && last.actions.length) {
-    return esc(last.actions[last.actions.length - 1].description || '');
-  }
-  return esc((last.plan || '').substring(0, 120));
+function formatDiff(diff) {
+  return '<pre>' + diff.split('\n').map(line => {
+    const cls = line.startsWith('+') && !line.startsWith('+++ ') ? 'diff-add'
+      : line.startsWith('-') && !line.startsWith('--- ') ? 'diff-remove' : '';
+    return cls ? '<span class="' + cls + '">' + esc(line) + '</span>' : esc(line) + '\n';
+  }).join('') + '</pre>';
+}
+
+function checkOutput(label, code, output) {
+  if (code == null) return '';
+  return '<strong>' + label + ' · exit ' + code + '</strong><pre>' + esc(output || '(no output)') + '</pre>';
 }
 
 function renderTable(loops) {
   const tbody = document.getElementById('tbody');
   const empty = document.getElementById('empty');
+  if (!loops.some(l => l.id === selectedId)) selectedId = null;
   if (!loops.length) {
     tbody.innerHTML = '';
     empty.style.display = 'block';
@@ -727,17 +820,19 @@ function renderTable(loops) {
     const sel = selectedId === l.id ? ' selected' : '';
     return '<tr id="row-' + l.id + '" class="' + sel + '">' +
       '<td><span class="task-name" onclick="toggleDetail(\'' + l.id + '\')">' + esc(l.name) + '</span></td>' +
-      '<td>' + statusBadge(l.status) + '</td>' +
+      '<td>' + (l.status === 'awaiting_approval'
+        ? `<button class="btn btn-sm btn-review" onclick="toggleDetail('${l.id}')">Review diff</button>`
+        : statusBadge(l.status)) + '</td>' +
       '<td>' + esc(l.strategy) + '</td>' +
       '<td>' + l.current_round + '</td>' +
       '<td><span class="score ' + scoreClass(l.best_score) + '">' + l.best_score.toFixed(2) + '</span></td>' +
-      '<td class="col-action"><span class="text-ellipsis" style="display:block;max-width:280px;color:var(--text-secondary)">' + lastAction(l) + '</span></td>' +
+      '<td class="col-action"><span class="text-ellipsis" style="display:block;max-width:280px;color:var(--text-secondary)">' + esc(l.last_action || '—') + '</span></td>' +
       '<td class="text-mono" style="color:var(--text-muted)">' + timeAgo(l.created_at) + '</td>' +
     '</tr>';
   }).join('');
 
   loops.forEach(l => {
-    if (!['done','failed','cancelled'].includes(l.status)) listen(l.id);
+    if (l.strategy !== 'workflow' && !['done','failed','cancelled'].includes(l.status)) listen(l.id);
   });
 }
 
@@ -758,22 +853,53 @@ async function toggleDetail(loopId) {
   }
   selectedId = loopId;
   document.getElementById('row-' + loopId).classList.add('selected');
+  await showDetail(loopId);
+}
+
+async function showDetail(loopId) {
+  const version = ++detailId;
 
   try {
     const res = await fetch(BASE + '/api/v1/loops/' + loopId);
     if (!res.ok) throw new Error(res.statusText);
     const loop = await res.json();
+    if (version !== detailId || selectedId !== loopId) return;
     const rounds = loop.rounds || [];
     const errors = loop.errors || [];
 
     let html = '<div class="detail-panel">';
 
-    // Stats
-    html += '<div class="detail-grid">';
-    html += statCard('Total Rounds', loop.current_round);
-    html += statCard('Best Score', loop.best_score.toFixed(2));
-    html += statCard('Status', loop.status);
-    html += '</div>';
+    const demo = loop.config.llm_model === 'offline';
+    const command = demo ? 'python -I -B addition.py' : loop.config.constraints.evaluation;
+    const target = demo ? 'Temporary directory' : loop.config.target.path;
+    html += '<div class="run-info"><strong>' + esc(loop.config.llm_model) + '</strong>' +
+      (loop.config.constraints.sandbox ? '<span>Docker checks · offline</span>' : '') +
+      '<span>' + loop.total_tokens + ' tokens</span><code>' + esc(target) + '</code><code>' + esc(command) + '</code></div>';
+    if (loop.config.strategy === 'workflow') {
+      const meta = loop.config.metadata;
+      const progress = esc(String(meta.completed)) + '/' + esc(String(meta.step_count)) + ' steps passed';
+      const outcome = loop.status === 'awaiting_approval' ? (meta.web ? 'Awaiting your approval' : 'Confirm in the terminal')
+        : meta.published ? 'Applied to project' : loop.status === 'done' ? 'No changes needed'
+        : 'No changes applied';
+      html += '<div class="run-info"><strong>' + progress + '</strong><span>' + outcome + '</span>' +
+        '<code>' + esc(loop.id) + '</code>';
+      if (meta.resumed_from) html += '<span>Resumed from ' + esc(String(meta.resumed_from)) + '</span>';
+      if (loop.status === 'failed' && meta.completed < meta.step_count) {
+        html += '<span>Retry ' + esc(String(meta.current_step)) + ' with <code>--resume ' + esc(loop.id) + '</code></span>';
+        if (meta.workflow) html += `<button class="btn btn-sm btn-primary" onclick="workflowEditor.retry('${loop.id}')">Retry failed step</button>`;
+      }
+      html += '</div>';
+      if (meta.workflow) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.loadRun('${loop.id}')">Open in editor</button>`;
+      if (meta.web && ['acting','planning','evaluating'].includes(loop.status)) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.stop('${loop.id}')">Stop workflow</button>`;
+      if (meta.final_diff && !loop.pending_review) html += '<details><summary>Final diff</summary>' + formatDiff(String(meta.final_diff)) + '</details>';
+    }
+    const review = loop.pending_review;
+    if (review) {
+      html += '<div class="review-controls"><strong>' + esc(review.goal) + '</strong>' +
+        `<button class="btn btn-secondary" onclick="submitReview('${loopId}', '${review.id}', false)">Reject &amp; stop</button>` +
+        `<button class="btn btn-primary" onclick="submitReview('${loopId}', '${review.id}', true)">${loop.config.strategy === 'workflow' ? 'Apply to project' : 'Apply &amp; check'}</button></div>` +
+        (loop.config.strategy === 'workflow' ? '' : checkOutput('Before', review.baseline_exit_code, review.baseline_output)) + formatDiff(review.diff);
+    }
 
     // Errors
     if (errors.length) {
@@ -791,10 +917,19 @@ async function toggleDetail(loopId) {
       rounds.forEach(r => {
         html += '<tr>' +
           '<td>' + r.round_number + '</td>' +
-          '<td>' + esc((r.plan || '').substring(0, 200)) + '</td>' +
+          '<td>' + esc((r.plan || '').split('\n')[0].substring(0, 200)) + '</td>' +
           '<td><span class="score ' + scoreClass(r.score) + '">' + r.score.toFixed(2) + '</span></td>' +
           '<td>' + r.decision + '</td>' +
         '</tr>';
+        if (r.diff || r.baseline_exit_code != null || r.exit_code != null || r.evaluation_output) {
+          html += '<tr><td colspan="4"><details' + (rounds.at(-1) === r ? ' open' : '') + '><summary>' +
+            esc(r.review || 'Check details') + ' · ' + r.tokens_used + ' tokens</summary>' +
+            checkOutput('Before', r.baseline_exit_code, r.baseline_output) +
+            (r.diff ? formatDiff(r.diff) : '') +
+            (r.exit_code == null && r.evaluation_output ? '<pre>' + esc(r.evaluation_output) + '</pre>'
+              : checkOutput(r.baseline_exit_code == null ? 'Check' : 'After', r.exit_code, r.evaluation_output)) +
+            '</details></td></tr>';
+        }
         // Actions
         if (r.actions && r.actions.length) {
           html += '<tr><td colspan="4" style="padding-top:0;padding-bottom:12px;">';
@@ -811,7 +946,7 @@ async function toggleDetail(loopId) {
         }
       });
       html += '</tbody></table></div>';
-    } else {
+    } else if (!review) {
       html += '<div class="detail-rounds-title">No rounds recorded</div>';
     }
 
@@ -827,16 +962,10 @@ async function toggleDetail(loopId) {
   }
 }
 
-function statCard(label, value) {
-  return '<div class="detail-stat">' +
-    '<div class="detail-stat-label">' + esc(label) + '</div>' +
-    '<div class="detail-stat-value">' + esc(String(value)) + '</div>' +
-  '</div>';
-}
-
 // ── Init ───────────────────────────────────────────
 refresh();
 setInterval(refresh, 5000);
 </script>
+<script src="/assets/workflows.js"></script>
 </body>
 </html>

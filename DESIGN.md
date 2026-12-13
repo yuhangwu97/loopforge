@@ -242,7 +242,7 @@ LoopForge 在循环之间保持记忆：
 
 ## 八、安全设计
 
-- **Sandbox 模式**：代码变更在 Docker 容器中执行，隔离于宿主机
+- **Sandbox 模式**：每条检查命令在独立的离线 Docker 容器里运行，传入源码归档。模型调用和补丁应用仍在宿主机完成
 - **Token 预算**：每轮/每任务有 token 上限，防止失控
 - **审批门**：敏感操作（如 git push、删除文件）需要人工确认
 - **只读模式**：可以先 dry-run 看计划，不实际执行
@@ -329,7 +329,7 @@ loopforge/
 | LLM 客户端 | Anthropic SDK + OpenAI SDK | 支持多 provider |
 | 任务队列 | Celery + Redis | 可靠、可扩展 |
 | 持久化 | SQLite (默认) / PostgreSQL (生产) | 渐进式复杂度 |
-| Sandbox | Docker SDK for Python | 隔离执行环境 |
+| Sandbox | Docker CLI | 隔离条件判断、初检、复查和合并验证 |
 | Dashboard | 纯 HTML/JS（无框架） | 零依赖、轻量 |
 | 配置 | YAML + Pydantic Settings | 类型校验 |
 | 包管理 | Poetry / uv | 现代 Python 打包 |
