@@ -1,6 +1,6 @@
 [project]
 name = "loopforge"
-version = "0.2.0"
+version = "0.3.0"
 description = "AI-powered engineering loop engine — continuous iterative refinement as a service"
 readme = "README.md"
 license = {text = "MIT"}

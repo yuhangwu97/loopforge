@@ -1,14 +1,14 @@
 <h1 align="center">LoopForge</h1>
 <p align="center"><strong>用测试驱动 AI 修复，在写回项目之前检查每一处改动</strong></p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.2.0-blue" alt="Version 0.2.0">
+  <img src="https://img.shields.io/badge/version-0.3.0-blue" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/python-3.10+-green" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-MIT-brightgreen" alt="MIT License">
 </p>
 
 LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
 
-**[安装与试跑](#免-key-试跑) · [示例索引](#示例索引) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
+**[安装与试跑](#免-key-试跑) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
 
 ## 先选运行方式
 
@@ -52,6 +52,7 @@ loopforge demo
 
 | 工作流 | 会执行什么 | 需要准备什么 |
 |---|---|---|
+| [dag.yaml](examples/dag.yaml) | 并发检查语法、统计文件，汇合生成报告 | Python、Git 项目，无需模型或 Docker |
 | [team.yaml](examples/team.yaml) | 方案、修复、验证、独立评审和限次返工 | 两个已登录的 CLI、Docker 镜像、pytest 项目 |
 | [artifacts.yaml](examples/artifacts.yaml) | 两个离线检查容器之间传递版本报告 | Docker 镜像、Git 项目，无需模型 |
 | [check.yaml](examples/check.yaml) | 编译 LoopForge 源码、运行核心测试 | 本仓库及 `.[dev]`，无需模型 |
@@ -195,19 +196,80 @@ loopforge run --strategy fix --target "$PROJECT" \
 
 运行 `loopforge serve --host 127.0.0.1 --port 8848`，打开 [Workflows](http://127.0.0.1:8848/#workflows)。服务没有登录鉴权，建议保持本机监听。浏览器提交的仓库路径必须能被**运行服务的机器**访问。
 
+### DAG 画布
+
+打开 **Workflows** 默认载入 [Project health](examples/dag.yaml)。它用四个节点生成一份项目检查报告，不调用模型。也可以在 **Load workflow** 选择 **New DAG**，从一个可运行的起点开始搭建。
+
+![Project health 画布，语法检查和文件统计并发执行，Summary 等待两个上游的结果](docs/dag.png)
+
+**第一次运行**　在 **Git repository root** 填写有提交记录的 Python 项目根目录。选择 **Host shell** 或已经[准备好镜像的 Docker sandbox](#docker-检查沙箱)，点击 **Validate → Run workflow**。打开任务里的 **Artifacts → summary.txt**，可以看到 Python 版本、语法检查结论和 Python 文件数。文件保存在任务记录里，项目目录不增加报告。
+
+同一个示例也能从命令行执行。下面的命令在 LoopForge 自己的仓库上运行。
+
+```bash
+loopforge workflow examples/dag.yaml --validate
+loopforge workflow examples/dag.yaml --target "$PWD"
+# 从终端输出中取得任务 ID，再读取报告
+RUN_ID="替换为上一步的任务 ID"
+loopforge artifacts "$RUN_ID" --name summary.txt
+```
+
+| 想做的操作 | 如何操作 |
+|---|---|
+| 增加节点 | 选中上游，点击 **+ Check** 等按钮，或将按钮拖到画布空白处。新节点默认接在选中节点之后。添加 **Review** 会连接所有当前终点 |
+| 连线与汇合 | 从上游蓝色输出点拖到下游，或依次点输出点和目标节点。也可以在右侧 **Depends on** 选择上游。多个输入箭头表示等待全部上游成功 |
+| 去掉依赖 | 单击连线，或点 **Depends on** 下的依赖标签。删除最后一条入边后，节点会成为可独立启动的起点 |
+| 修改或删除 | 选中节点后编辑右侧字段。改名会同步更新连线和返工目标。**Remove node** 删除节点及其连线，不会自动接通前后节点 |
+| 整理画布 | 拖动节点，拖空白处平移。用 **− / +** 缩放，点百分比回到 100%，**Fit** 显示全图，**Auto layout** 按依赖分层排列。展开按钮可放大编辑区，按 Esc 退出 |
+| 撤销或重做 | 使用工具栏箭头，或在画布上按 Ctrl / ⌘ + Z，重做时再按 Shift。撤销记录只在当前编辑会话保留 |
+| 看执行进度 | 从 **Tasks → Open in editor** 打开 DAG，节点显示等待、执行、成功、失败或取消。点任务 ID 回到详情。修改配置后解除状态跟踪，已发起的任务不受影响 |
+
+**画布与 YAML 如何对应**　下例可直接粘贴到 **YAML → Apply YAML**。即使把汇总放在 `steps` 第一行，也会先并发采集两份报告。连线控制执行先后，`inputs` 决定哪些产物实际传给节点。
+
+```yaml
+version: 1
+name: Two checks
+dag:
+  concurrency: 2
+  needs:
+    Runtime: []
+    Platform: []
+    Summary: [Runtime, Platform]
+steps:
+  - name: Summary
+    inputs: [runtime.txt, platform.txt]
+    command: cat runtime.txt platform.txt > summary.txt
+    outputs: [summary.txt]
+  - name: Runtime
+    command: python --version > runtime.txt
+    outputs: [runtime.txt]
+  - name: Platform
+    command: python -c "import sys; print(sys.platform)" > platform.txt
+    outputs: [platform.txt]
+```
+
+**执行规则**
+
+- `dag.needs` 必须列出每个顶层步骤，空列表表示起点。最多 200 个节点；未知名称、重复依赖、自连接、环路、缺失的上游产物和跨节点同名输出都会阻止运行。
+- `dag.concurrency` 控制同时运行的顶层节点数，默认 3，可设 1–8。上游全部成功且有空位就开始运行，无需等待无关节点。`Parallel` 内部的通道另有并发上限。
+- 每个节点只看到原始快照和依赖链上的补丁，产物按名称显式传递。多个会改代码的节点要有先后关系。需要同时改不同文件时，使用带 `verify` 的 [Parallel 组](#条件分支和并行)。Branch 和 Parallel 在画布上各占一个节点，内部路径用列表编辑。
+- 独立 Review 必须直接或间接依赖所有其他节点。返工按 `rework` 的次数上限重新执行指定节点及其下游，保留无关节点的结果。不要画反向连线表示返工。写回仍需人工批准。
+- 失败会取消尚在运行的其他节点。重试复用已成功节点的检查点，重新调度未完成部分。拖动节点保存的 `dag.positions` 只影响显示，调整位置不影响重试。改依赖、命令、模型或项目内容后需新建任务。
+- **List** 和 **Canvas** 共用同一份工作流。没有 `dag` 的旧 YAML 默认按列表顺序运行；切换到画布时显示顺序连线，编辑连线、位置或并发数后会保存显式 DAG。已有 DAG 在列表中通过 **Depends on** 修改依赖。
+
+### 列表编辑器
+
 ![在工作流编辑器中使用 Codex 修复、pytest 复查和 Claude Code 评审](docs/workflows.png)
 
-### 从模板到第一次运行
-
 1. 在 **Load workflow** 中选 **Local checks**，填写 **Git repository root**。目标应为已有提交的 Git 仓库根目录。可以在项目中运行 `git rev-parse --show-toplevel` 获取绝对路径。
-2. 选中左侧步骤，在右侧修改命令。默认模板执行 Python 编译和 pytest。新文件尚未纳入 Git 时，展开 **Include untracked files**，每行填一个仓库相对路径。
+2. 选中左侧步骤，在右侧修改命令。Local checks 模板执行 Python 编译和 pytest。新文件尚未纳入 Git 时，展开 **Include untracked files**，每行填一个仓库相对路径。
 3. 选 **Host shell** 或 **Docker sandbox**，设置每条命令的超时。点 **Validate** 校验，再点 **Run workflow**。页面会跳转到 **Tasks** 并打开任务详情。
 4. 展开各轮的 **Check details** 查看退出码和输出。纯检查成功会显示 **No changes needed**。有补丁时核对最终差异和评审理由，点 **Apply to project** 写回或 **Reject & stop** 放弃。
 5. 失败时用 **Retry failed step** 重试原配置。改命令、模型或目标文件后，点 **Open in editor** 修改配置并发起新任务。执行中可点 **Stop workflow**。
 
 ### 编辑和分享
 
-- **+ Agent** 添加一个迭代步骤，设置策略、目标、执行器和检查命令。**+ Check** 添加一条必须通过的命令。拖拽步骤或用上下箭头调整顺序。
+- **+ Agent** 添加一个迭代步骤，设置策略、目标、执行器和检查命令。**+ Check** 添加一条必须通过的命令。在顺序工作流中，拖拽步骤或用上下箭头调整顺序。
 - **+ Branch** 进入 Then 或 Otherwise 路径。**+ Parallel** 在各通道的 **Edit steps** 内编排子步骤，点 **← Back** 返回父级。**+ Review** 只能放在最外层最后。
 - **Save** 按名称保存到当前浏览器，本地模板不保存仓库路径和额外文件列表。**YAML → Download** 可导出给团队，导入使用 **YAML → Open file → Apply YAML**。共享前检查命令和提示词里是否包含凭据。
 - 要复用仓库里的完整示例，直接导入对应的 YAML。内置模板 **Repair and review**、**Local checks**、**Parallel Python checks** 和 **Agent team** 也可以作为起点。
@@ -319,12 +381,13 @@ steps:
 | 层级或步骤 | 必填字段 | 选填字段与约束 |
 |---|---|---|
 | 顶层 | `version: 1`、`name`、非空 `steps` | `timeout` 是单条检查命令的时限，默认 300 秒，至少 1 秒。`sandbox` 默认 `false` |
+| DAG（可选） | `dag.needs` | [顶层节点依赖表](#dag-画布)，可设 `concurrency` 和按节点名保存的 `positions`（坐标 `x`、`y`） |
 | Report | `name`、`prompt`、`output` | 用 `agent` 或 `model` 生成文本产物，可选 `inputs`、`files` |
 | Agent | `name`、`strategy`、`evaluation` | `agent`、`inputs`、`files`、`goal`、`model`、`max_rounds`（默认 5）、`threshold`（默认 0.9） |
 | Check | `name`、`command` | 可设 `inputs` 和 `outputs`，非零退出码终止本次执行 |
 | Branch | `name`、`condition`、非空 `then` | `otherwise` 默认空数组。条件退出码决定唯一路径 |
 | Parallel | `name`、`parallel` | 每条通道有 `name` 和非空 `steps`。`concurrency` 默认 2。含 Agent 时必须填写 `verify` |
-| Review | `name`、`review_model` 或 `review_agent` | 只能放在最外层最后。支持 `inputs`，明确拒绝可按 `rework` 配置返工 |
+| Review | `name`、`review_model` 或 `review_agent` | 必须为顶层最终步骤，DAG 中须依赖其他全部节点。支持 `inputs`，明确拒绝可按 `rework` 配置返工 |
 
 每个步骤只填写一种类型的字段。同一序列内步骤名唯一，同组通道名唯一。重复 YAML 键、未知字段和空白字符串会被拒绝。命令如 `true`、`false`、`exit 1` 建议写成带引号的字符串，避免 YAML 自动转换类型。
 
@@ -557,9 +620,9 @@ codex mcp get loopforge
 
 | 工具 | 参数 | 用途 |
 |---|---|---|
-| `list_workflows` | 无 | 列出启动时加载的 YAML 文件名、步骤和沙箱模式 |
+| `list_workflows` | 无 | 列出启动时加载的 YAML 文件名、步骤、依赖表 `needs` 和沙箱模式 |
 | `run_workflow` | `workflow` | 按精确文件名启动，例如 `artifacts.yaml`，返回任务 ID |
-| `get_run` | `run_id` | 查看状态、当前步骤、错误、可重试标记和写回结果 |
+| `get_run` | `run_id` | 查看状态、当前步骤、DAG 各节点状态 `nodes`、错误、可重试标记和写回结果 |
 | `get_logs` | `run_id`、可选 `offset` | 从第几个已记录轮次开始读取，每页最多 5 轮 |
 | `get_artifacts` | `run_id`、可选 `name`、`offset` | 省略名称列出产物，指定名称按字符读取正文 |
 | `get_diff` | `run_id`、可选 `offset` | 查看最终差异或最近一次送审差异 |
@@ -603,7 +666,7 @@ with httpx.Client(base_url="http://127.0.0.1:8848/api/v1/", timeout=30, trust_en
 PY
 ```
 
-预期最后一行是 `done 2 []`，表示两个顶层步骤全部完成且没有错误。HTTP 201 只表示任务已创建。查询详情时，`config.metadata.current_step` 表示当前或最后执行的步骤，`completed` 是已通过的顶层步骤数，`published` 表示补丁是否已写回。纯检查任务成功时 `published` 仍为 `false`。
+预期最后一行是 `done 2 []`，表示两个顶层步骤全部完成且没有错误。HTTP 201 只表示任务已创建。查询详情时，`config.metadata.current_step` 表示当前或最后执行的步骤，`completed` 是已通过的顶层步骤数，`published` 表示补丁是否已写回。纯检查任务成功时 `published` 仍为 `false`。DAG 可能同时有多个节点执行，查看 `config.metadata.nodes` 可按名称获取每个节点的状态。
 
 ### 创建单任务
 
@@ -674,6 +737,7 @@ PY
 | 本机测试通过，工作流却找不到文件或依赖 | `git ls-files` 是否列出了需要的文件，服务端是否使用了正确的 Python 环境 | 对未忽略的新文件传 `--include`，依赖安装到服务环境。Docker 依赖要预装在镜像中 |
 | 进入 `otherwise` 或条件意外失败 | 展开条件步骤查看退出码 | `1` 表示条件不成立，其他非零退出码会中止。缺失命令、语法错误应先修复 |
 | `Parallel agent edits require a merged verify command` | 任一通道或嵌套分支中是否有 Agent | 在并行组设置 `verify`，例如 `python -m pytest -q` |
+| `Dependency cycle` 或 `Missing input artifact` | 检查报错列出的节点和依赖方向 | 去掉形成环路的边，确认产物生产者在消费节点的上游，并在 `inputs` 中填写准确路径 |
 | `Parallel conflict on …` | 错误列出的文件名和两个通道名 | 将修改同一文件的步骤移入同一通道顺序执行，修改配置后重新运行 |
 | `SEARCH must match exactly once` | 模型的搜索片段是否过短、重复或与文件版本不一致 | 缩小目标范围，在 `goal` 里写明要修复的函数和文件，重新生成补丁 |
 | `Docker check failed` 或 `Docker CLI unavailable` | `docker version`、镜像标签、输出中的退出码 | 确认服务账号可访问引擎，检查镜像中是否有 `/bin/sh`、`tar`、测试工具和所需依赖 |
@@ -728,6 +792,7 @@ src/loopforge/
 ├── server.py            FastAPI 服务 + Dashboard 路由
 ├── engine.py            核心循环引擎、审批与回滚
 ├── demo.py              离线示例
+├── dag.py               依赖校验、拓扑排序与并发调度
 ├── workflow.py          条件分支、并行合并、独立评审和失败续跑
 ├── artifacts.py         节点产物校验、归档与传递
 ├── context.py           源码筛选和错误行定位
@@ -741,6 +806,8 @@ src/loopforge/
 ├── db.py                SQLite 持久化层
 ├── dashboard/
 │   ├── index.html       Web 管理界面
+│   ├── dag.js           节点布局、连线、缩放和平移
+│   ├── dag.css          画布和节点样式
 │   ├── workflows.js     可视化编辑器和工作流请求
 │   └── workflows.css    工作流布局和样式
 ├── strategy/

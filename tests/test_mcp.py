@@ -29,6 +29,8 @@ def service(tmp_path, monkeypatch):
     catalog.mkdir()
     (catalog / "check.yaml").write_text("""version: 1
 name: Checks
+dag:
+  needs: {save: [], gate: [save]}
 steps:
   - name: save
     command: cat sample.txt > report.md
@@ -101,11 +103,15 @@ async def test_stdio_lifecycle(service):
                 await asyncio.sleep(0.05)
             pytest.fail(str(run))
 
-        assert len((await call("list_workflows"))["workflows"]) == 2
+        workflows = (await call("list_workflows"))["workflows"]
+        assert len(workflows) == 2
+        assert workflows[0]["needs"] == {"save": [], "gate": ["save"]}
         assert (await client.call_tool("run_workflow", {"workflow": "../bad.yaml"})).isError
         assert (await client.call_tool("get_run", {"run_id": "../../"})).isError
         run_id = (await call("run_workflow", workflow="check.yaml"))["id"]
-        assert (await wait(run_id, "failed"))["retryable"]
+        failed = await wait(run_id, "failed")
+        assert failed["retryable"]
+        assert failed["nodes"] == {"save": "done", "gate": "failed"}
         assert "ok" in (await call("get_logs", run_id=run_id))["rounds"][1]["evaluation_output"]
         assert "ok" in (await call("get_artifacts", run_id=run_id, name="report.md"))["text"]
         assert (await call("get_diff", run_id=run_id))["text"] == ""

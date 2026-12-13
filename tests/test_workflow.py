@@ -656,3 +656,187 @@ def test_legacy_payload_and_role_scope(tmp_path):
     (tmp_path / "other" / "main.py").write_text("excluded")
     (tmp_path / "main.py").write_text("chosen")
     assert "excluded" not in source_context(tmp_path, patterns=["main.py"])
+
+
+@pytest.mark.parametrize(
+    "needs, error",
+    [
+        ({"build": []}, "exactly"),
+        ({"build": ["missing"], "test": []}, "Unknown dependencies"),
+        ({"build": ["test"], "test": ["build"]}, "Dependency cycle"),
+        ({"build": ["build"], "test": []}, "Dependency cycle"),
+        ({"build": [], "test": ["build", "build"]}, "Duplicate dependency"),
+    ],
+)
+def test_dag_validation(needs, error):
+    from loopforge.workflow import Workflow
+
+    with pytest.raises(ValueError, match=error):
+        Workflow(
+            version=1,
+            name="DAG",
+            dag={"needs": needs},
+            steps=[{"name": name, "command": "true"} for name in ("build", "test")],
+        )
+
+
+def test_dag_enforces_data_and_patch_dependencies():
+    from loopforge.workflow import Workflow
+
+    for steps, message in [
+        ([FIX, {**FIX, "name": "other"}], "editing nodes"),
+        ([FIX, REVIEW], "every other node"),
+        ([{**CHECK, "outputs": ["x"]}, {**FIX, "inputs": ["x"]}], "Missing input"),
+        (
+            [{**CHECK, "outputs": ["x"]}, {**CHECK, "name": "other", "outputs": ["x"]}],
+            "Duplicate DAG",
+        ),
+    ]:
+        with pytest.raises(ValueError, match=message):
+            Workflow(
+                version=1, name="DAG", dag={"needs": {s["name"]: [] for s in steps}}, steps=steps
+            )
+
+
+def test_dag_runs_out_of_order_and_joins_artifacts(project):
+    spec = Path(__file__).parents[1] / "examples" / "dag.yaml"
+    # Avoid syntax errors in the fixture's local changes.
+    (project / "code.py").write_text("x = 1")
+    from loopforge.workflow import Workflow
+
+    graph = Workflow.read(spec)
+    steps = [s.model_dump(exclude_none=True) for s in reversed(graph.steps)]
+    result = run_spec(project, steps, dag=graph.dag.model_dump())
+    assert result.exit_code == 0, result.output
+    meta = latest().config.metadata
+    assert set(meta["nodes"].values()) == {"done"}
+    assert "Syntax OK\n2 Python files" in meta["artifacts"]["summary.txt"]["content"]
+    assert not (project / "summary.txt").exists()
+
+
+async def test_dag_releases_successor_before_unrelated_node_finishes():
+    import asyncio
+
+    from loopforge.dag import DAG
+
+    dag = DAG(
+        needs={"slow": [], "fast": [], "next": ["fast"], "end": ["next", "slow"]}, concurrency=2
+    )
+    states = dict.fromkeys(dag.needs, "pending")
+    ready = asyncio.Event()
+
+    async def execute(name):
+        if name == "slow":
+            await asyncio.wait_for(ready.wait(), timeout=2)
+        elif name == "next":
+            assert states["slow"] == "running"
+            ready.set()
+        elif name == "end":
+            assert states["slow"] == states["next"] == "done"
+
+    await dag.schedule(states, execute, lambda name: None)
+    assert set(states.values()) == {"done"}
+
+
+def test_dag_checkpoint_after_edit_and_retry(project, monkeypatch):
+    ready = project.parent / "ready"
+    editor = Model(edit())
+    monkeypatch.setattr("loopforge.engine.get_llm", lambda **kw: editor)
+    steps = [{**CHECK, "command": f'test -e "{ready}" && grep fixed code.py'}, FIX]
+    needs = {"repair": [], "verify": ["repair"]}
+    result = run_spec(project, steps, dag={"needs": needs})
+    failed = latest()
+    assert result.exit_code == 1
+    assert failed.config.metadata["nodes"] == {"repair": "done", "verify": "failed"}
+    assert "broken" in (project / "code.py").read_text()
+    ready.touch()
+    data = failed.config.metadata["workflow"]
+    data["dag"]["positions"] = {"repair": {"x": 2, "y": 10}}
+    path = project.parent / "retry.yaml"
+    path.write_text(json.dumps(data))
+    result = CliRunner().invoke(
+        app, ["workflow", str(path), "--target", str(project), "--resume", failed.id], input="y\n"
+    )
+    assert result.exit_code == 0, result.output
+    assert len(editor.calls) == 1 and "fixed" in (project / "code.py").read_text()
+
+
+def test_dag_rework_reuses_unrelated_outputs_and_requires_approval(project, monkeypatch):
+    editor = Model(edit(), edit("code.py", "fixed", "fixed_twice"))
+    reviewer = Model('{"approve":false,"reason":"improve"}', '{"approve":true,"reason":"ok"}')
+    monkeypatch.setattr("loopforge.engine.get_llm", lambda **kw: editor)
+    monkeypatch.setattr("loopforge.workflow.get_llm", lambda **kw: reviewer)
+    result = run_spec(
+        project,
+        [
+            REVIEW,
+            FIX,
+            {**CHECK, "command": "cat code.py > result.txt", "outputs": ["result.txt"]},
+            {"name": "base", "command": "cat code.py > base.txt", "outputs": ["base.txt"]},
+        ],
+        dag={
+            "needs": {"repair": [], "verify": ["repair"], "audit": ["verify", "base"], "base": []}
+        },
+        rework={"target": "repair"},
+        answer="n\n",
+    )
+    state = latest()
+    assert result.exit_code == 1 and state.status == "cancelled", result.output
+    meta = state.config.metadata
+    assert "fixed_twice" in meta["artifacts"]["result.txt"]["content"]
+    assert "broken" in meta["artifacts"]["base.txt"]["content"]
+    assert sum(r.plan.startswith("base ·") for r in state.rounds) == 1
+    assert "broken" in (project / "code.py").read_text()
+
+
+async def test_dag_failure_drains_workers_and_blocks_successors():
+    import asyncio
+
+    from loopforge.dag import DAG
+
+    dag = DAG(needs={"bad": [], "slow": [], "join": ["bad", "slow"]})
+    states = dict.fromkeys(dag.needs, "pending")
+    started = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def execute(name):
+        if name == "bad":
+            await started.wait()
+            raise ValueError("expected failure")
+        assert name == "slow"
+        try:
+            started.set()
+            await asyncio.sleep(30)
+        finally:
+            stopped.set()
+
+    with pytest.raises(ValueError, match="expected failure"):
+        await dag.schedule(states, execute, lambda name: None)
+    assert stopped.is_set()
+    assert states == {"bad": "failed", "slow": "cancelled", "join": "pending"}
+
+
+async def test_dag_pause_between_nodes():
+    import asyncio
+
+    from loopforge.dag import DAG
+
+    graph = DAG(needs={"a": [], "b": ["a"]}, concurrency=1)
+    states = dict.fromkeys(graph.needs, "pending")
+    ready, paused = asyncio.Event(), asyncio.Event()
+    ready.set()
+
+    async def execute(name):
+        assert ready.is_set()
+        if name == "a":
+            ready.clear()
+            paused.set()
+
+    task = asyncio.create_task(graph.schedule(states, execute, lambda name: None, ready))
+    try:
+        await asyncio.wait_for(paused.wait(), 2)
+        assert states == {"a": "done", "b": "pending"}
+    finally:
+        ready.set()
+        await asyncio.wait_for(task, 2)
+    assert states["b"] == "done"

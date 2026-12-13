@@ -95,6 +95,62 @@ const workflowEditor = (() => {
           "review_agent": "reviewer"
         }
       ]
+    },
+    {
+      "version": 1,
+      "name": "Project health",
+      "timeout": 120,
+      "dag": {
+        "concurrency": 3,
+        "needs": {
+          "Workspace": [],
+          "Syntax": [
+            "Workspace"
+          ],
+          "Inventory": [
+            "Workspace"
+          ],
+          "Summary": [
+            "Syntax",
+            "Inventory"
+          ]
+        }
+      },
+      "steps": [
+        {
+          "name": "Workspace",
+          "command": "python --version > runtime.txt",
+          "outputs": [
+            "runtime.txt"
+          ]
+        },
+        {
+          "name": "Syntax",
+          "command": "python -m compileall -q . && echo 'Syntax OK' > syntax.txt",
+          "outputs": [
+            "syntax.txt"
+          ]
+        },
+        {
+          "name": "Inventory",
+          "command": "python -c \"from pathlib import Path; print(len(list(Path('.').rglob('*.py'))), 'Python files')\" > files.txt",
+          "outputs": [
+            "files.txt"
+          ]
+        },
+        {
+          "name": "Summary",
+          "inputs": [
+            "runtime.txt",
+            "syntax.txt",
+            "files.txt"
+          ],
+          "command": "cat runtime.txt syntax.txt files.txt > summary.txt && cat summary.txt",
+          "outputs": [
+            "summary.txt"
+          ]
+        }
+      ]
     }
   ];
   let spec, current, stack, selected = 0, dragIndex, dirty = false;
@@ -105,7 +161,153 @@ const workflowEditor = (() => {
     el('note').textContent = message;
     el('note').classList.toggle('valid',valid);
   };
-  function changed() { dirty = true; note(); }
+  let canvasMode = false, graph, history = [], future = [], snapshot, latestField, runStates;
+  let watching, poll;
+  function detachRun() {
+    clearTimeout(poll);
+    watching=null;
+    runStates=null;
+    el('live').hidden=true;
+    document.querySelectorAll('.dag-node[data-status]').forEach(button=>{
+      delete button.dataset.status;
+      button.querySelector('small').textContent='';
+    });
+  }
+  function track(run) {
+    const {id,status,config}=run;
+    if(!config.metadata.nodes) return;
+    watching=id;
+    runStates=config.metadata.nodes;
+    el('live').hidden=false;
+    el('live').textContent=id+' · '+status+' ↗';
+    el('live').onclick=async ()=>{
+      selectedId=id;rendered='';switchView('tasks');await refresh();
+    };
+    if(canvasMode && !stack.length) {
+      document.querySelectorAll('.dag-node').forEach((button,i)=>{
+        const state=runStates[spec.steps[i].name];
+        button.dataset.status=state;
+        button.querySelector('small').textContent=state;
+      });
+    }
+    if(!['failed','cancelled','done'].includes(status)) {
+      poll=setTimeout(guard(async ()=>{
+        if(watching!==id) return;
+        const task=await request('loops/'+id);
+        if(watching===id) track(task);
+      }),1500);
+    }
+  }
+  function expand(on) {
+    document.getElementById('view-workflows').classList.toggle('expanded',on);
+    el('expand').setAttribute('aria-pressed',String(on));
+    el('expand').title=on?'Exit expanded view (Esc)':'Expand canvas';
+    el('expand').setAttribute('aria-label',el('expand').title);
+  }
+  el('expand').onclick=()=>expand(el('expand').getAttribute('aria-pressed')!=='true');
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape' && !el('code').open && !event.defaultPrevented) expand(false);
+  });
+  const canvas = createDagCanvas({
+    el, kind, kinds, icons, summary, add:addNode,
+    commit:i=>{spec.dag=graph;selected=i;changed();draw();},
+    select:i=>{selected=i;draw();},
+    remove:removeNode, error:message=>{note(message);toast(message,'error');}
+  });
+  const linear = () => ({
+    concurrency:3, positions:{},
+    needs:Object.fromEntries(spec.steps.map((s,i)=>[s.name,i?[spec.steps[i-1].name]:[]]))
+  });
+  function syncHistory() {
+    el('undo').disabled = !history.length;
+    el('redo').disabled = !future.length;
+  }
+  function changed() {
+    dirty=true; note(); detachRun();
+    const field=document.activeElement;
+    if(!field.matches('input,textarea') || field!==latestField) history.push(snapshot);
+    if(history.length>60) history.shift();
+    latestField=field;
+    future=[];
+    snapshot=structuredClone(spec);
+    syncHistory();
+  }
+  function restore(from,to) {
+    if(!from.length) return;
+    to.push(snapshot);
+    const index=selected;
+    load(from.pop(),true);
+    selected=Math.min(index,current.length-1);
+    dirty=true;
+    draw();
+  }
+  el('undo').onclick=()=>restore(history,future);
+  el('redo').onclick=()=>restore(future,history);
+  document.addEventListener('keydown',event=>{
+    if(el('modes').offsetParent===null || el('code').open || event.target.matches('input,textarea,select')) return;
+    if((event.metaKey||event.ctrlKey) && event.key.toLowerCase()==='z') {
+      event.preventDefault();
+      el(event.shiftKey?'redo':'undo').click();
+    }
+  });
+  for(let n=1;n<=8;n++) el('concurrency').add(new Option(n,n));
+  el('concurrency').onchange=()=>{
+    graph.concurrency=Number(el('concurrency').value);
+    spec.dag=graph;changed();draw();
+  };
+  el('canvas-mode').onclick=()=>{
+    if(spec.steps.length>200 || new Set(spec.steps.map(s=>s.name)).size!==spec.steps.length ||
+       spec.steps.some(s=>!s.name.trim())) return toast('Canvas needs 1–200 uniquely named steps.','error');
+    canvasMode=true;canvas.reset();draw();
+  };
+  el('list-mode').onclick=()=>{canvasMode=false;draw();};
+  el('delete').onclick=()=>removeNode(selected);
+  function removeNode(i) {
+    if(current.length===1 && !stack.at(-1)?.optional) return;
+    if(!stack.length && (canvasMode||spec.dag)) {
+      const name=current[i].name;
+      spec.dag=graph;
+      delete graph.needs[name];
+      if(graph.positions) delete graph.positions[name];
+      for(const [key,deps] of Object.entries(graph.needs)) graph.needs[key]=deps.filter(n=>n!==name);
+    }
+    current.splice(i,1);
+    selected=Math.max(0,Math.min(i,current.length-1));
+    changed();draw();
+  }
+  function renameNode(step,name) {
+    if(name===step.name) return;
+    if(spec.rework?.target===step.name) spec.rework.target=name;
+    if(!spec.dag) return;
+    const rename=n=>n===step.name?name:n;
+    graph.needs=Object.fromEntries(Object.entries(graph.needs).map(([key,parents])=>[rename(key),parents.map(rename)]));
+    graph.positions=Object.fromEntries(Object.entries(graph.positions||{}).map(([key,pos])=>[rename(key),pos]));
+  }
+  function drawGraph(inspector) {
+    const top=!stack.length, visible=top && canvasMode, enabled=top && (canvasMode||!!spec.dag);
+    graph=spec.dag || (visible?linear():null);
+    el('modes').hidden=!top;
+    el('canvas-mode').setAttribute('aria-pressed',String(canvasMode));
+    el('list-mode').setAttribute('aria-pressed',String(!canvasMode));
+    el('board').hidden=!visible;
+    el('list').hidden=visible;
+    el('path').parentElement.hidden=visible;
+    el('layout').hidden=!visible;
+    el('expand').hidden=!visible;
+    if(!visible) expand(false);
+    el('delete').hidden=!visible;
+    el('delete').disabled=current.length<2;
+    el('deps').hidden=!enabled;
+    el('slots').hidden=!enabled;
+    document.querySelector('.wf-split').classList.toggle('is-canvas',visible);
+    el('stats').textContent=enabled? current.length+' nodes · '+Object.values(graph.needs).flat().length+' edges':'Sequential';
+    if(enabled) {
+      el('concurrency').value=graph.concurrency;
+      canvas.render(current,graph,selected,runStates,inspector);
+    }
+    return visible;
+  }
+
   function guard(fn) {
     return async (...args) => {
       try { return await fn(...args); }
@@ -240,9 +442,15 @@ const workflowEditor = (() => {
       if (list.length) menu.append(group);
     }
   }
-  function load(value) {
+  function load(value,undo=false) {
+    if(!undo) {history=[];future=[];canvasMode=!!value.dag;}
+    detachRun();
+    latestField=null;
+    canvas.reset();
     spec = structuredClone(value);
     spec.agents ??= {};
+    snapshot=structuredClone(spec);
+    syncHistory();
     current = spec.steps;
     stack = [];
     environment();
@@ -291,7 +499,7 @@ const workflowEditor = (() => {
     if (kind(step)==='report') return agent+' → '+step.output;
     return agent + ' · ' + step.strategy + ' · ' + step.max_rounds + ' rounds';
   }
-  function drawList() {
+  function drawList(inspector=false) {
     policy();
     const list = el('list'), count = current.length;
     el('path').textContent = stack.length ? stack.map(p=>p.path).join(' / ') : 'Execution order';
@@ -299,15 +507,23 @@ const workflowEditor = (() => {
     document.querySelector('.wf-end').hidden = !!stack.length;
     document.querySelector('[data-add="parallel"]').disabled = stack.some(p=>p.lane) || stack.length>=6;
     document.querySelector('[data-add="branch"]').disabled = stack.length>=6;
-    const review = kind(current.at(-1))==='review';
-    document.querySelector('[data-add="review"]').disabled = review || !!stack.length;
+    const review = current.some(s=>kind(s)==='review');
+    const dag = !stack.length && !!spec.dag;
+    if(dag) el('path').textContent='Graph nodes';
+    document.querySelectorAll('[data-add]').forEach(btn=>{
+      btn.draggable=!stack.length && canvasMode;
+      if(!stack.length && (dag||canvasMode) && count>=200) btn.disabled=true;
+      else if(!['parallel','branch','review'].includes(btn.dataset.add)) btn.disabled=false;
+    });
+    document.querySelector('[data-add="review"]').disabled = review || !!stack.length || ((dag||canvasMode) && count>=200);
     el('count').textContent = count + (count === 1 ? ' step' : ' steps');
     list.replaceChildren();
+    if(drawGraph(inspector)) return;
     current.forEach((step,i) => {
       const type = kind(step);
       const row = document.createElement('div');
       row.className = 'wf-row';
-      row.draggable = type !== 'review';
+      row.draggable = !dag && type !== 'review';
       row.innerHTML = `<button class="wf-node" aria-pressed="${i===selected}">
         <span class="wf-icon ${type}"><svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round" width="19" height="19"><path d="${icons[type]}"/></svg></span>
         <span class="wf-title"><strong>${esc(step.name || 'Untitled')}</strong><small>${esc(summary(step))}</small></span>
@@ -317,15 +533,14 @@ const workflowEditor = (() => {
         <button class="btn btn-ghost" aria-label="Move down" title="Move down" ${i>=count-1-Number(review)?'disabled':''}>↓</button>
         <button class="btn btn-ghost" aria-label="Remove step" title="Remove step" ${count===1 && !stack.at(-1)?.optional?'disabled':''}>×</button></div>`;
       const [pick,up,down,remove] = row.querySelectorAll('button');
+      if(dag) {
+        up.hidden=down.hidden=true;
+        row.querySelector('small').textContent=spec.dag.needs[step.name].length?'After '+spec.dag.needs[step.name].join(', '):'Start node';
+      }
       pick.onclick = () => {selected=i; draw();};
       up.onclick = () => move(i,i-1);
       down.onclick = () => move(i,i+1);
-      remove.onclick = () => {
-        current.splice(i,1);
-        selected = Math.max(0,Math.min(i,count-2));
-        changed();
-        draw();
-      };
+      remove.onclick = () => removeNode(i);
       row.ondragstart = e => {dragIndex=i; e.dataTransfer.setData('text/plain',String(i));};
       row.ondragend = () => {dragIndex=undefined;};
       row.ondragover = e => {if(dragIndex!=null) {e.preventDefault();row.classList.add('over');}};
@@ -340,14 +555,14 @@ const workflowEditor = (() => {
     });
   }
   function draw() {
-    drawList();
+    drawList(true);
     const step = current[selected], type = kind(step);
     if (!step) {
       el('edit-label').textContent = 'Empty branch';
       el('fields').innerHTML = '<p>This path skips to the next step. Add a step to run it here.</p>';
       return;
     }
-    el('edit-label').textContent = 'Step ' + (selected+1) + '  /  ' + kinds[type] + ' settings';
+    el('edit-label').textContent = (!stack.length && (canvasMode||spec.dag)?'Node ':'Step ') + (selected+1) + '  /  ' + kinds[type] + ' settings';
     const fields = el('fields');
     fields.innerHTML = '<label>Step name<input class="input" data-field="name"></label>';
     if (type==='loop') fields.innerHTML += `
@@ -430,14 +645,23 @@ const workflowEditor = (() => {
       input.dataset.paths=key;
       input.placeholder=key==='files'?'One per line · defaults to role or auto':'One path per line · e.g. report.md';
       input.value=(step[key]||[]).join('\n');
-      input.oninput=()=>{step[key]=lines(input.value);changed();};
+      input.oninput=()=>{step[key]=lines(input.value);changed();drawList();};
       row.append(input);fields.append(row);
     }
     fields.querySelectorAll('[data-field]').forEach(input => {
       const key = input.dataset.field;
       input.value = step[key] ?? '';
       input.oninput = () => {
-        if (key==='name' && !stack.length && spec.rework?.target===step.name && spec.rework) spec.rework.target=input.value;
+        if(key==='name' && !stack.length) {
+          if(!input.value.trim() || current.some(s=>s!==step && s.name===input.value)) {
+            input.setCustomValidity('Use a unique, non-empty node name.');
+            input.onblur=()=>{input.value=step.name;input.setCustomValidity('');};
+            note('Use a unique, non-empty node name.');
+            return;
+          }
+          input.setCustomValidity('');
+          renameNode(step,input.value);
+        }
         if ((key==='goal'||key==='verify') && !input.value.trim()) delete step[key];
         else step[key] = input.type==='number' ? input.valueAsNumber : input.value;
         changed(); drawList();
@@ -474,16 +698,31 @@ const workflowEditor = (() => {
     }
   }
 
-  document.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => {
-    const type = btn.dataset.add;
+  document.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => addNode(btn.dataset.add));
+  function addNode(type,drop) {
     const step = structuredClone(templates.flatMap(t=>t.steps).find(s=>kind(s)===type));
     if (type==='report') {delete step.agent;step.model='claude-code';}
     const names = current.map(s=>s.name);
     for(let n=2; names.includes(step.name); n++) step.name = kinds[type] + ' ' + n;
-    selected = current.length - Number(kind(current.at(-1))==='review');
+    const index=current.findIndex(s=>kind(s)==='review');
+    if(!stack.length && (spec.dag||canvasMode)) {
+      if(current.length>=200) return;
+      spec.dag=graph;
+      const parent=current[selected];
+      const sinks=current.filter(s=>!Object.values(graph.needs).some(list=>list.includes(s.name)));
+      const needs=type==='review'?sinks.map(s=>s.name):kind(parent)==='review'?[...graph.needs[parent.name]]:[parent.name];
+      graph.needs={...graph.needs,[step.name]:needs};
+      if(index>=0) {
+        const review=current[index].name;
+        graph.needs[review]=[...graph.needs[review],step.name];
+      }
+      canvas.placeNew(graph, parent.name, step.name, drop);
+      if(!drop) canvas.reset();
+    }
+    selected = index<0?current.length:index;
     current.splice(selected,0,step);
     changed(); draw();
-  });
+  }
   const validate = () => request('workflows/validate',spec);
   el('validate').onclick = guard(async () => {
     await validate();
@@ -547,18 +786,24 @@ const workflowEditor = (() => {
   }
   el('run').onclick = guard(()=>start({workflow:spec,target:el('target').value.trim(),
     include:el('files').value.split('\n').map(x=>x.trim()).filter(Boolean)}));
-  library(); load(templates[0]);
+  templates.push({version:1,name:'New DAG',timeout:120,dag:{concurrency:3,needs:{Start:[]}},
+    steps:[{name:'Start',command:'python --version'}]});
+  library(); load(templates.find(t=>t.name==='Project health'));
   return {
     roles:()=>editRole(Object.keys(spec.agents)[0]||'developer'), evidence, download,
     connect:guard(async ()=>{
+      if(canvasMode && !stack.length) canvas.fit();
       const info = await request('workflows/runners');
       el('installed').innerHTML=Object.entries(runners).map(([id,label])=>
         '<span class="'+(info[id]?'found':'')+'">'+label+(info[id]?' detected':' not found')+'</span>').join('');
     }),
     loadRun:guard(async id=>{
       if (dirty && !confirm('Replace unsaved workflow edits?')) return;
-      const {config}=await request('loops/'+id);
+      const run=await request('loops/'+id);
+      const {config}=run;
       load(config.metadata.workflow);
+      track(run);
+      draw();
       el('target').value=config.target.path;
       el('files').value=config.metadata.include.join('\n');
       document.querySelector('.wf-include').open=!!el('files').value;

@@ -9,6 +9,8 @@ import typer
 from dotenv import load_dotenv
 from rich.console import Console
 
+from loopforge import __version__
+
 app = typer.Typer(name="loopforge", help="AI-powered engineering loop engine")
 console = Console()
 
@@ -22,7 +24,7 @@ def serve(
     """Start LoopForge as a background service (FastAPI + worker)."""
     import uvicorn
 
-    console.print("[bold green]LoopForge v0.2.0[/]")
+    console.print(f"[bold green]LoopForge v{__version__}[/]")
     console.print(f"  API:  http://{host}:{port}")
     console.print(f"  Docs: http://{host}:{port}/docs")
     console.print(f"  Health: http://{host}:{port}/health")

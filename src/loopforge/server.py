@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
+from loopforge import __version__
 from loopforge.db import delete_loop, init_db, list_loops, load_loop, save_loop
 from loopforge.demo import DemoEngine
 from loopforge.models import (
@@ -39,7 +40,7 @@ app = FastAPI(
     lifespan=lifespan,
     title="LoopForge",
     description="AI-powered engineering loop engine",
-    version="0.2.0",
+    version=__version__,
 )
 
 
@@ -55,7 +56,7 @@ app.mount(
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "version": "0.2.0"}
+    return {"status": "ok", "version": __version__}
 
 
 # ── Dashboard ─────────────────────────────────────────────────────────
@@ -74,7 +75,7 @@ def dashboard():
 @app.get("/api/v1/strategies")
 async def get_strategies() -> list[StrategyInfo]:
     return [
-        StrategyInfo(name=s["name"], description=s["description"], version="0.2.0")
+        StrategyInfo(name=s["name"], description=s["description"], version=__version__)
         for s in list_strategies()
     ]
 

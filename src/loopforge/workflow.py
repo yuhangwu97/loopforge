@@ -18,6 +18,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validat
 from loopforge import db
 from loopforge.artifacts import Artifacts, validate_path
 from loopforge.context import source_context
+from loopforge.dag import DAG
 from loopforge.engine import LoopEngine
 from loopforge.llm.client import get_llm
 from loopforge.llm.types import LLMMessage
@@ -202,6 +203,40 @@ def _validate_artifacts(steps, inherited=frozenset()):
     return available
 
 
+def _edits(step):
+    return any(isinstance(child, LoopStep) for child in _walk([step]))
+
+
+def _validate_graph(dag, steps):
+    by_name = {step.name: step for step in steps}
+    ancestors = dag.ancestors(list(by_name))
+    available = {}
+    outputs = set()
+    previous_editor = None
+    for name, parents in ancestors.items():
+        step = by_name[name]
+        if isinstance(step, ReviewStep) and len(parents) != len(steps) - 1:
+            raise ValueError("Review must depend on every other node, directly or transitively")
+        if _edits(step):
+            if previous_editor and previous_editor not in parents:
+                raise ValueError(
+                    f"Connect editing nodes {previous_editor} and {name} or use Parallel with verify"
+                )
+            previous_editor = name
+        inherited = set().union(*(available[p] for p in dag.needs[name]))
+        available[name] = _validate_artifacts([step], inherited)
+        # Even conditional outputs may collide with another node at runtime.
+        produced = set()
+        for child in _walk([step]):
+            if isinstance(child, ReportStep):
+                produced.add(child.output)
+            elif isinstance(child, CheckStep):
+                produced.update(child.outputs)
+        if outputs & produced:
+            raise ValueError(f"Duplicate DAG output in {name}: {sorted(outputs & produced)}")
+        outputs.update(produced)
+
+
 class Verdict(StrictModel):
     approve: bool
     reason: str = Field(max_length=2000)
@@ -215,11 +250,15 @@ class Workflow(StrictModel):
     agents: dict[str, AgentProfile] = Field(default_factory=dict, max_length=40)
     rework: Rework | None = None
     steps: list[Step | ReviewStep] = Field(min_length=1)
+    dag: DAG | None = None
 
     @model_validator(mode="after")
     def validate_order(self):
         _validate_steps(self.steps)
-        _validate_artifacts(self.steps)
+        if self.dag:
+            _validate_graph(self.dag, self.steps)
+        else:
+            _validate_artifacts(self.steps)
         for key in self.agents:
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,47}", key):
                 raise ValueError(
@@ -230,13 +269,11 @@ class Workflow(StrictModel):
             if role and role not in self.agents:
                 raise ValueError(f"Unknown agent: {role}")
         if self.rework and not any(
-            step.name == self.rework.target
-            and any(isinstance(child, LoopStep) for child in _walk([step]))
-            for step in self.steps
+            step.name == self.rework.target and _edits(step) for step in self.steps
         ):
             raise ValueError("Rework target must be a top-level step containing an editing agent")
         for n, step in enumerate(self.steps):
-            if isinstance(step, ReviewStep) and n != len(self.steps) - 1:
+            if not self.dag and isinstance(step, ReviewStep) and n != len(self.steps) - 1:
                 raise ValueError("Independent review must be the last step")
         return self
 
@@ -466,6 +503,10 @@ async def _dispatch(spec, step, workspace, patches, records):
 def _fingerprint_payload(spec: Workflow):
     """Keep the v0.1 field order for workflows that do not use new features."""
     data = spec.model_dump(exclude=None if spec.sandbox else {"sandbox"})
+    if spec.dag:
+        del data["dag"]["positions"]
+    else:
+        del data["dag"]
     if not spec.agents and not spec.rework:
         del data["agents"], data["rework"]
 
@@ -555,6 +596,16 @@ class WorkflowEngine(LoopEngine):
             include=list(include),
             web=web,
         )
+        if spec.dag:
+            self.indices = {s.name: i for i, s in enumerate(spec.steps)}
+            self.ancestors = spec.dag.ancestors(list(self.indices))
+            data["nodes"] = {
+                name: "done" if prior.get("nodes", {}).get(name) == "done" else "pending"
+                for name in self.indices
+            }
+            data["patch_ends"] = prior.get("patch_ends", {})
+            data["current_step"] = next(k for k, v in data["nodes"].items() if v == "pending")
+            state.config.constraints.evaluation = f"DAG · {len(spec.steps)} nodes"
         super().__init__(state)
         self.spec, self.workspace = spec, workspace
         self.index, self.patches = index, patches
@@ -575,9 +626,25 @@ class WorkflowEngine(LoopEngine):
                 "diff": self.workspace.diff(),
             }
         )
+        if self.spec.dag and source == "review":
+            # Review rejection happens in a fork, before final publication staging.
+            data["reworks"][-1]["diff"] = self.state.rounds[-1].diff
         data.pop("final_diff", None)
+        if self.spec.dag:
+            reset = {
+                name
+                for name, parents in self.ancestors.items()
+                if name == rule.target or rule.target in parents
+            }
+            for name in reset:
+                data["nodes"][name] = "pending"
+                data["patch_ends"].pop(name, None)
+            keep = set(range(len(self.indices))) - {self.indices[name] for name in reset}
+            target = len(keep)
+        else:
+            keep = set(range(target))
         data["artifacts"] = {
-            key: item for key, item in data["artifacts"].items() if item["index"] < target
+            key: item for key, item in data["artifacts"].items() if item["index"] in keep
         }
         data["completed"] = target
         self.report(f"Rework {len(data['reworks'])}/{rule.max_attempts} → {rule.target}: {reason}")
@@ -593,6 +660,19 @@ class WorkflowEngine(LoopEngine):
         db.save_loop(state)
         # Commit artifacts only after the entire top-level step succeeds.
         workspace.artifacts = Artifacts(dict(data["artifacts"]), n)
+        await self._perform(step, workspace, patches)
+        for key in workspace.artifacts.items.keys() - data["artifacts"].keys():
+            self.report(f"Artifact: {key}")
+        data.update(
+            completed=n + 1,
+            patches=[p.model_dump() for p in workspace.patches],
+            artifacts=workspace.artifacts.items,
+        )
+        state.updated_at = datetime.now().isoformat()
+
+    async def _perform(self, step, workspace, patches):
+        state, spec = self.state, self.spec
+        data = state.config.metadata
         last = data["reworks"][-1] if data["reworks"] else None
         workspace.feedback = last["reason"] if last and last["target"] == step.name else ""
         records = []
@@ -612,14 +692,52 @@ class WorkflowEngine(LoopEngine):
                     self.report(record.plan.splitlines()[0])
                 if record.evaluation_output:
                     self.report(record.evaluation_output)
-        for key in workspace.artifacts.items.keys() - data["artifacts"].keys():
-            self.report(f"Artifact: {key}")
-        data.update(
-            completed=n + 1,
-            patches=[p.model_dump() for p in workspace.patches],
-            artifacts=workspace.artifacts.items,
-        )
-        state.updated_at = datetime.now().isoformat()
+
+    async def _run_graph(self):
+        state, spec, workspace = self.state, self.spec, self.workspace
+        data = state.config.metadata
+        state.status = LoopStatus.ACTING
+
+        def checkpoint(name):
+            data["current_step"] = name
+            state.updated_at = datetime.now().isoformat()
+            db.save_loop(state)
+
+        async def execute_node(name):
+            n = self.indices[name]
+            step = spec.steps[n]
+            self.report(f"[DAG] {name}")
+            parents = self.ancestors[name]
+            inherited = {self.indices[p] for p in parents}
+            fork = workspace.fork()
+            fork.artifacts = Artifacts(
+                {k: v for k, v in data["artifacts"].items() if v["index"] in inherited}, n
+            )
+            # Writers are ordered. A concurrent reader sees only its own ancestors.
+            editing = _edits(step)
+            end = (
+                len(self.patches)
+                if editing
+                else max((data["patch_ends"].get(p, 0) for p in parents), default=0)
+            )
+            await self._perform(step, fork, self.patches[:end])
+            # No await between checking the combined quota and committing this node.
+            merged = Artifacts(dict(data["artifacts"]), n)
+            for key, item in fork.artifacts.items.items():
+                if item["index"] == n:
+                    merged.add(key, item["content"], item["producer"])
+                    self.report(f"Artifact: {key}")
+            if editing:
+                self.patches = list(fork.patches)
+                data["patches"] = [p.model_dump() for p in self.patches]
+                data["patch_ends"][name] = len(self.patches)
+            data["artifacts"] = merged.items
+            data["completed"] += 1
+
+        await spec.dag.schedule(data["nodes"], execute_node, checkpoint, self._pause_event)
+        if self.patches:
+            with workspace.stage(self.patches):
+                pass
 
     async def _approve(self, diff):
         state = self.state
@@ -656,12 +774,15 @@ class WorkflowEngine(LoopEngine):
                     return state
                 if index < len(spec.steps):
                     try:
-                        await self._run_step(index, patches)
+                        if spec.dag:
+                            await self._run_graph()
+                        else:
+                            await self._run_step(index, patches)
                     except ReviewRejected as exc:
                         index = self._send_back("review", str(exc))
                         continue
                     patches = list(workspace.patches)
-                    index += 1
+                    index = data["completed"]
                     continue
                 workspace.assert_current()
                 diff = workspace.diff()
@@ -695,6 +816,7 @@ class WorkflowEngine(LoopEngine):
         finally:
             if state.status != LoopStatus.FAILED or data["completed"] == len(spec.steps):
                 data.pop("patches", None)
+                data.pop("patch_ends", None)
             state.finished_at = state.updated_at = datetime.now().isoformat()
             db.save_loop(state)
             await self._emit("loop_done", {"status": state.status.value})

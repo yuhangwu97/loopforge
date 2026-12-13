@@ -101,6 +101,7 @@ def create_server(target: Path, workflows: Path, port: int, sandbox=False):
                     "name": spec["name"],
                     "sandbox": spec["sandbox"],
                     "steps": [s["name"] for s in spec["steps"]],
+                    "needs": spec.get("dag", {}).get("needs"),
                 }
                 for key, spec in specs.items()
             ],
@@ -121,6 +122,7 @@ def create_server(target: Path, workflows: Path, port: int, sandbox=False):
         task, meta = await read(run_id)
         return {key: task[key] for key in ("id", "status", "total_tokens", "errors")} | {
             "current_step": meta["current_step"],
+            "nodes": meta.get("nodes", {}),
             "completed": meta["completed"],
             "steps": meta["step_count"],
             "published": meta["published"],

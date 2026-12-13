@@ -432,6 +432,7 @@ tbody tr.selected td { background: var(--blue-bg); }
 }
 </style>
 <link rel="stylesheet" href="/assets/workflows.css">
+<link rel="stylesheet" href="/assets/dag.css">
 </head>
 <body>
 
@@ -453,7 +454,7 @@ tbody tr.selected td { background: var(--blue-bg); }
       <span class="icon">&#9881;</span> Strategies
     </button>
   </nav>
-  <div class="sidebar-footer">v0.2.0</div>
+  <div class="sidebar-footer">v0.3.0</div>
 </aside>
 
 <!-- Main -->
@@ -518,10 +519,40 @@ tbody tr.selected td { background: var(--blue-bg); }
       <label id="wf-attempt-label">Max reworks<input type="number" class="input" min="1" max="5" id="wf-attempts"></label>
       <span id="wf-policy"></span>
     </div>
+    <div id="wf-modes">
+      <div class="dag-switch">
+        <button id="wf-canvas-mode"><svg viewBox="0 0 18 18"><rect x="2" y="6" width="5" height="6" rx="1"/><path d="M7 9h3V4h2m-2 5v5h2"/><rect x="12" y="2" width="4" height="4" rx="1"/><rect x="12" y="12" width="4" height="4" rx="1"/></svg>Canvas</button>
+        <button id="wf-list-mode"><svg viewBox="0 0 18 18"><path d="M2 4h2m2 0h10M2 9h2m2 0h10M2 14h2m2 0h10"/></svg>List</button>
+      </div>
+      <span id="wf-stats"></span>
+      <button class="btn btn-secondary" id="wf-live" hidden></button>
+      <div class="dag-tools">
+        <button class="btn btn-ghost" id="wf-undo" title="Undo" aria-label="Undo"><svg viewBox="0 0 18 18"><path d="M7 3L2 8l5 5M3 8h8q5 0 5 6"/></svg></button>
+        <button class="btn btn-ghost" id="wf-redo" title="Redo" aria-label="Redo"><svg viewBox="0 0 18 18"><path d="M11 3l5 5-5 5M15 8H7q-5 0-5 6"/></svg></button>
+        <button class="btn btn-ghost" id="wf-expand" aria-label="Expand canvas" aria-pressed="false" title="Expand canvas"><svg viewBox="0 0 18 18"><path d="M2 7V2h5m4 0h5v5M2 11v5h5m4 0h5v-5"/></svg></button>
+        <button class="btn btn-secondary" id="wf-layout">Auto layout</button>
+        <label id="wf-slots">Concurrency <select class="select" id="wf-concurrency" aria-label="DAG concurrency"></select></label>
+      </div>
+    </div>
     <div class="wf-split">
       <div class="wf-flow">
         <div class="wf-heading"><button class="btn btn-secondary" id="wf-back" hidden>← Back</button><span id="wf-path">Execution order</span> <span id="wf-count"></span></div>
         <div id="wf-list"></div>
+        <div id="wf-board" hidden>
+          <div id="wf-viewport" tabindex="0" role="region" aria-label="Workflow graph">
+            <div id="wf-plane">
+              <svg id="wf-edges" width="1" height="1" overflow="visible" aria-hidden="true"></svg>
+              <div id="wf-cards"></div>
+            </div>
+          </div>
+          <div class="dag-zoom">
+            <button id="wf-minus" aria-label="Zoom out">−</button>
+            <button id="wf-scale" title="Reset zoom">100%</button>
+            <button id="wf-plus" aria-label="Zoom in">+</button>
+            <button id="wf-fit" title="Fit graph">Fit</button>
+          </div>
+          <div id="wf-hint" role="status"></div>
+        </div>
         <div class="wf-add">
           <button class="btn btn-secondary" data-add="loop">+ Agent</button>
           <button class="btn btn-secondary" data-add="report">+ Report</button>
@@ -534,7 +565,9 @@ tbody tr.selected td { background: var(--blue-bg); }
       </div>
       <div class="wf-inspector">
         <div class="wf-heading" id="wf-edit-label"></div>
+        <div id="wf-deps" hidden></div>
         <div id="wf-fields"></div>
+        <button id="wf-delete" class="btn btn-secondary" hidden>Remove node</button>
       </div>
     </div>
     <div class="wf-foot"><span id="wf-installed"></span><span id="wf-environment"></span></div>
@@ -930,6 +963,8 @@ async function showDetail(loopId) {
       html += '</div>';
       if (meta.workflow) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.loadRun('${loop.id}')">Open in editor</button>`;
       if (meta.web && ['acting','planning','evaluating'].includes(loop.status)) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.stop('${loop.id}')">Stop workflow</button>`;
+      if (meta.nodes) html += '<div class="dag-progress">' + Object.entries(meta.nodes).map(([name, status]) =>
+        '<span>' + esc(name) + ' · <strong>' + esc(status) + '</strong></span>').join('') + '</div>';
       html += workflowEditor.evidence(meta,loop.id);
       if (meta.final_diff && !loop.pending_review) html += '<details><summary>Final diff</summary>' + formatDiff(String(meta.final_diff)) + '</details>';
     }
@@ -1007,6 +1042,7 @@ async function showDetail(loopId) {
 refresh();
 setInterval(refresh, 5000);
 </script>
+<script src="/assets/dag.js"></script>
 <script src="/assets/workflows.js"></script>
 </body>
 </html>

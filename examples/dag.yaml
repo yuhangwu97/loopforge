@@ -1,0 +1,24 @@
+version: 1
+name: Project health
+timeout: 120
+dag:
+  concurrency: 3
+  needs:
+    Workspace: []
+    Syntax: [Workspace]
+    Inventory: [Workspace]
+    Summary: [Syntax, Inventory]
+steps:
+  - name: Workspace
+    command: python --version > runtime.txt
+    outputs: [runtime.txt]
+  - name: Syntax
+    command: python -m compileall -q . && echo 'Syntax OK' > syntax.txt
+    outputs: [syntax.txt]
+  - name: Inventory
+    command: python -c "from pathlib import Path; print(len(list(Path('.').rglob('*.py'))), 'Python files')" > files.txt
+    outputs: [files.txt]
+  - name: Summary
+    inputs: [runtime.txt, syntax.txt, files.txt]
+    command: cat runtime.txt syntax.txt files.txt > summary.txt && cat summary.txt
+    outputs: [summary.txt]
