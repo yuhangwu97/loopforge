@@ -1,0 +1,164 @@
+/* The launcher and history share one project context, without hiding older runs. */
+:lang(zh) { --font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif }
+:lang(zh) :is(h1,h2,.toolbar-title) { letter-spacing:0 }
+:lang(zh) .nav-item { font-size:14px }
+:lang(zh) .eyebrow { letter-spacing:.6px;font-size:12px }
+.language-btn { font-size:12px; font-weight:550; padding:4px 9px; color:var(--text-secondary); border:1px solid var(--border); border-radius:6px; background:white }
+.language-btn:hover { color:var(--accent); border-color:#b4aff2 }
+#signin .language-btn { position:absolute; top:20px; right:22px }
+#signin { padding-block:64px }
+.bar .language-btn { margin-right:8px }
+#task-home .heading { margin-bottom:22px }
+#task-home .heading [data-demo] { color:var(--text-secondary) }
+#launcher { min-height:165px }
+.launcher-loading { color:var(--text-secondary); padding:30px 0 }
+.project-launcher { position:relative; isolation:isolate; padding:26px 30px 28px; background:linear-gradient(106deg,#fbfaff 5%,#f5f4ff 50%,#edeaff); border:1px solid #dddbf8; border-radius:16px; overflow:hidden }
+.project-launcher::before,.project-launcher::after { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none }
+.project-launcher::before { background:radial-gradient(#b2aae2 .8px,transparent .9px) 0 0/14px 14px; mask-image:linear-gradient(110deg,transparent 40%,#0009 95%) }
+.project-launcher::after { background:url('/assets/workspace.svg') no-repeat right 2% center / auto 100%; mask-image:linear-gradient(90deg,transparent 58%,#000 75%) }
+.launch-inner { max-width:70%; overflow-wrap:anywhere }
+.launch-inner h2,.project-switch { font-size:24px; line-height:1.35; letter-spacing:-.45px; font-weight:660 }
+.launch-inner p { margin-top:7px; color:var(--text-secondary); font-size:14px }
+.launch-identity,.launch-meta,.launch-actions,.project-switch,#attention,.task-progress,.task-cell,#groups,.status-tabs,.quick-target,#qc-status { display:flex; gap:10px; align-items:center }
+.launch-identity { flex-wrap:wrap }
+.launch-identity>.i { color:var(--accent); width:25px; height:25px }
+.project-switch { position:relative; cursor:pointer; border-radius:6px; min-width:0; max-width:calc(100% - 40px) }
+.project-switch span,.launch-identity h2 { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; max-width:calc(100% - 40px) }
+.project-switch>.i { transform:rotate(90deg); color:var(--text-secondary) }
+.project-switch:focus-within { outline:2px solid var(--accent) }
+.project-switch:hover { color:var(--accent) }
+.project-switch select { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer }
+.repo-state { font-size:12px; font-weight:540; background:#e0f5ef; color:#166e58; padding:3px 9px; border-radius:6px; margin-left:3px }
+.repo-state.changed { background:var(--amber-bg); color:var(--amber) }
+.launch-meta { margin-top:10px; gap:8px; font-size:13px; color:var(--text-secondary) }
+.launch-meta>.i { width:16px; height:16px }
+.launch-meta b { font-weight:560; color:#454962; max-width:40% }
+.launch-meta b,.launch-meta span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.launch-meta code { font-size:12px; border-radius:5px; background:#eae9fa; color:#575477; padding:2px 6px }
+.launch-meta span { border-left:1px solid #d5d4e5; margin-left:4px; padding-left:12px }
+.launch-actions { margin-top:22px; flex-wrap:wrap }
+.launch-actions .btn-ghost { color:#514c88 }
+.launch-actions .btn-ghost:hover { background:#eae9fa }
+#attention { background:var(--amber-bg); color:#885315; padding:13px 18px; margin-top:18px; border-radius:10px; font-size:13px }
+#attention.issues { background:#fff3f4; color:#a42f41 }
+#attention span { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#attention strong { flex:none; font-weight:560 }
+#attention a { margin-left:auto; color:inherit }
+#loading { margin-top:24px }
+#welcome { padding:45px 0; text-align:center; color:var(--text-secondary) }
+#welcome strong { display:block; color:var(--text); margin:9px 0 5px; font-size:16px }
+#welcome .i { width:30px; height:30px; color:#9489ed }
+#history .section-heading { margin:32px 0 16px; gap:15px }
+#history .filters { flex:1; justify-content:flex-end }
+#history .search { width:min(285px,60%); margin:0; flex:0 1 280px }
+#history .search input { width:0 }
+.history-panel { border:1px solid var(--border); border-radius:14px; box-shadow:0 3px 14px #33276005; overflow:hidden }
+.history-panel .table-wrap { border:0; border-radius:0; box-shadow:none }
+.status-tabs { gap:6px; padding:0 18px; border-bottom:1px solid var(--border); flex-wrap:wrap }
+#groups { gap:clamp(10px,1.75vw,30px) }
+#groups button { display:inline-flex; align-items:center; gap:7px; white-space:nowrap; height:54px; color:var(--text-secondary); font-weight:520; font-size:13px; position:relative; padding-inline:2px }
+#groups button:hover,#groups button[aria-pressed=true] { color:var(--accent) }
+#groups button[aria-pressed=true]::after { position:absolute; content:''; height:2.5px; border-radius:2px 2px 0 0; background:var(--accent); left:0; right:0; bottom:-1px }
+#groups strong { font-size:11px; padding:2px 6px; color:#606378; background:#f1f2f6; font-weight:600; border-radius:6px; font-variant-numeric:tabular-nums }
+#groups button[aria-pressed=true] strong { background:#edeaff; color:var(--accent) }
+#groups button[data-group=awaiting_approval].nonzero strong { color:var(--amber); background:var(--amber-bg) }
+#status { font-size:12px; height:32px; padding:0 8px; border:0; box-shadow:none; color:var(--text-secondary); margin-left:auto; flex:none }
+#status.extra { background:#efedff; color:var(--accent) }
+.task-cell { gap:12px }
+.task-cell>div { min-width:0 }
+.task-cell .tile { width:36px; height:36px }
+.task-cell .i { width:19px; height:19px }
+.task-cell small { font-size:12px; font-weight:400; display:flex; gap:6px }
+.task-cell small span { overflow:hidden; text-overflow:ellipsis }
+.task-cell time { display:none; flex:none }
+.task-progress { gap:9px; font-size:12.5px }
+.task-progress progress { width:64px; height:6px; border:0; appearance:none; background:#e9ebf3; border-radius:9px; overflow:hidden; --fill:var(--accent) }
+.task-progress.done progress { --fill:#1baf83 }
+.task-progress.failed progress { --fill:#d9495b }
+.task-progress progress::-webkit-progress-bar { background:#e9ebf3 }
+.task-progress progress::-webkit-progress-value { background:var(--fill); border-radius:9px }
+.task-progress progress::-moz-progress-bar { background:var(--fill) }
+.row-action a { display:inline-flex; align-items:center; font-size:13px }
+.row-action a:hover { text-decoration:underline }
+#quick-check { margin:auto; border:1px solid var(--border); border-radius:16px; width:min(494px,100vw - 26px); max-width:none; max-height:calc(100dvh - 30px); color:var(--text); box-shadow:var(--shadow) }
+#quick-check::backdrop { background:#17173166 }
+#quick-check .dialog-footer { position:sticky; bottom:0; background:white }
+.quick-body { padding:20px 22px; font-size:13px }
+.quick-body p { color:var(--text-secondary); line-height:1.7; margin:16px 0 }
+.quick-target .i { color:var(--accent) }
+.quick-target { padding:14px; border-radius:10px; background:#f6f5ff; font-size:15px; overflow-wrap:anywhere }
+.quick-target code { display:block; font-size:12px; color:var(--text-secondary); margin-top:3px }
+.quick-body ol { list-style:none }
+.quick-body li { margin:9px 0; display:flex; gap:11px; align-items:center }
+.quick-body li span { color:var(--accent); font-weight:640; border-radius:50%; display:grid; place-items:center; width:23px; height:23px; background:#efedff; font-size:12px }
+.quick-body details { color:var(--text-secondary); margin-top:16px }
+.quick-body summary { cursor:pointer }
+.quick-body pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; padding:9px; margin-top:5px; background:var(--gray-bg) }
+#qc-status { margin-top:17px; font-size:13px; gap:7px; overflow-wrap:anywhere }
+@media(max-width:1100px) {
+  .project-launcher { padding:24px }
+  .project-launcher::after { background-size:34% auto; background-position:right center }
+  .launch-inner { max-width:76% }
+  #history td,#history th { padding-inline:9px }
+  #history td:first-child,#history th:first-child { padding-left:14px }
+  #history td:last-child { padding-right:14px }
+  .task-progress progress { width:40px }
+}
+@media(max-width:950px) {
+  .project-launcher::after { opacity:.55; background-position:right -65px top -7px; background-size:230px }
+  .launch-inner { max-width:100% }
+  #history :is(td,th):nth-child(4),.task-progress progress { display:none }
+  .status-tabs { padding:0 12px; gap:0 }
+  #groups { gap:13px }
+  #groups button { font-size:12px; gap:4px }
+}
+@media(max-width:760px) {
+  .bar .language-btn { margin-right:0 }
+  .launch-inner h2,.project-switch { font-size:21px }
+  .project-launcher { padding:20px }
+  #history .section-heading { flex-wrap:wrap; margin-top:24px }
+  #history .filters { gap:8px; flex-wrap:nowrap }
+  #history .select { flex:none; max-width:132px }
+  #groups { gap:15px }
+  .project-launcher::after { display:none }
+  .row-action a { font-size:0 }
+  .task-cell { gap:7px }
+  .task-cell .tile { display:none }
+}
+@media(max-width:610px) {
+  #task-home .heading { gap:6px }
+  #task-home .heading .btn { padding:7px 8px; font-size:12px; gap:4px }
+  #task-home h1 { font-size:22px }
+  .launch-actions { gap:8px; margin-top:17px; flex-wrap:wrap }
+  .launch-actions .btn { padding:10px; font-size:12.5px; flex:1 }
+  .launch-actions .btn-ghost { flex-basis:100% }
+  .launch-meta span { display:none }
+  #history .filters { flex-basis:100% }
+  #history .search { flex:1 }
+  #history .section-heading { gap:12px }
+  .task-cell time { display:inline }
+  .task-cell time::before { content:'·'; margin-right:6px }
+  #groups { gap:clamp(7px,3vw,15px) }
+  #groups button[hidden] { display:none }
+  #history #status { flex:0 0 auto; padding-inline:4px }
+  .status-tabs { flex-wrap:nowrap; overflow:auto; scrollbar-width:thin }
+  #groups button { height:45px; gap:5px; font-size:13px }
+  #groups strong { padding:1px 4px }
+  #history :is(td,th):nth-child(5),#history :is(td,th):nth-child(3) { display:none }
+  #history :is(td,th):first-child { width:64% }
+  #history td:last-child { padding-right:9px; padding-left:0 }
+  #attention { padding:12px; gap:7px }
+  #attention span { display:none }
+  .language-btn { font-size:11px; padding:4px 6px }
+}
+@media(max-width:420px) {
+  html[lang^=en] #groups strong { display:none }
+}
+@media(max-width:360px) {
+  #groups strong { display:none }
+}
+@media(max-width:400px) {
+  #task-home .heading [data-demo] .i { display:none }
+  #task-home .heading .btn { padding-inline:6px }
+  .bar #crumb-task { display:none }
+}

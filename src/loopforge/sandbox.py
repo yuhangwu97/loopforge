@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
+import subprocess
 import tarfile
 import tempfile
 import uuid
@@ -16,6 +18,30 @@ IMAGE = "loopforge-sandbox:local"
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache"}
 MAX_SOURCE = 160 * 1024 * 1024
 MAX_OUTPUT = 2 * 1024 * 1024
+
+
+def sandbox_status() -> str:
+    """Inspect only the configured local image. Do not pull, run or return Docker logs."""
+    if not shutil.which("docker"):
+        return "missing_cli"
+    image = os.environ.get("LOOPFORGE_SANDBOX_IMAGE", IMAGE)
+    if not image or image.startswith("-") or any(ch.isspace() for ch in image):
+        return "invalid_image"
+
+    def probe(*args: str) -> bool:
+        return subprocess.run(
+            ["docker", *args], env=child_env(), timeout=4, check=False,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ).returncode == 0
+
+    try:
+        if probe("image", "inspect", image):
+            return "ready"
+        if probe("version", "--format", "{{.Server.Version}}"):
+            return "missing_image"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "unavailable"
 
 
 def _archive(target: Path):

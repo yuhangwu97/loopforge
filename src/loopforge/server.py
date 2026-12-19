@@ -160,6 +160,8 @@ async def get_loops(status: str | None = None) -> list[LoopSummary]:
                 best_score=active.best_score,
                 total_tokens=active.total_tokens,
             )
+            if active.web_kind == "workflow":
+                row["completed_steps"] = active.config.metadata.get("completed", 0)
             if active.pending_review:
                 row["review_available"] = True
                 row["last_action"] = active.pending_review.goal

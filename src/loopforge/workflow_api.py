@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from loopforge.llm.providers.cli import COMMANDS, executable
 from loopforge.paths import check_workspace
 from loopforge.projects import require_project_target
+from loopforge.sandbox import sandbox_status
 from loopforge.worker import get_worker
 from loopforge.workflow import CheckStep, Workflow, WorkflowEngine
 
@@ -27,6 +28,11 @@ class RunSpec(BaseModel):
     target: str = Field(min_length=1)
     include: list[str] = Field(default_factory=list)
     resume: str | None = None
+
+
+@router.get("/sandbox")
+def check_sandbox() -> dict[str, str]:
+    return {"status": sandbox_status()}
 
 
 @router.get("/runners")

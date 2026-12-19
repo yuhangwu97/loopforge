@@ -1,9 +1,62 @@
-.detail-panel .run-body > a { justify-self:start }
-.recovery { padding:17px 20px; background:#f8f7ff; border:1px solid #e3dffc; border-radius:12px }
-.recovery>div:first-child,#retry-confirm>div { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
-.recovery strong { margin-right:auto }
-.recovery p { font-size:13px; margin-top:8px; color:var(--text-secondary) }
-#retry-confirm { border-top:1px solid #e3dffc; margin-top:14px; padding-top:6px }
-#retry-confirm pre { max-height:240px; background:white; border:1px solid var(--border) }
-#retry-confirm>div { justify-content:flex-end; margin-top:14px }
-#retry-error { color:var(--red); white-space:pre-wrap }
+/* Keep the decision and its evidence together on narrow as well as wide screens. */
+.detail-panel .run-body > a { justify-self:start; white-space:normal; text-align:left }
+.detail-panel .run-info dt { flex:none }
+.detail-panel .run-info dd,.detail-panel .run-body > * { min-width:0 }
+.detail-panel .task-goal { font-size:14px; white-space:pre-wrap; max-height:9em; overflow:auto }
+.detail-panel .task-goal strong { color:var(--text-secondary); margin-right:12px }
+.detail-panel .outcome h2,.detail-panel .errors h2,.detail-panel .report-heading,
+.detail-panel .change-summary,.detail-panel .recovery>div:first-child,.detail-panel #retry-confirm>div {
+  display:flex; align-items:center; gap:9px; flex-wrap:wrap;
+}
+.detail-panel .outcome h2 { color:var(--green); margin-bottom:16px }
+.detail-panel .outcome h2 small { color:var(--text-secondary); font-weight:450; font-size:13px; letter-spacing:0 }
+.detail-panel .outcome h2 .i { width:22px; height:22px }
+.detail-panel .outcome h2:only-child,.detail-panel .outcome pre:last-child { margin-bottom:0 }
+.detail-panel .report-heading { margin-top:14px; border-top:1px solid var(--border); padding-top:14px }
+.detail-panel .report-heading code { color:var(--text-secondary); font-size:12px; margin-right:auto }
+.detail-panel .health-report { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; margin-top:12px; padding:16px; background:var(--gray-bg); border-radius:var(--radius) }
+.detail-panel .health-report dt { color:var(--text-secondary); font-size:12px }
+.detail-panel .health-report dd { margin-top:4px; font-size:17px; font-weight:600 }
+.detail-panel .workflow-actions { margin-top:0 }
+.detail-panel .workflow-actions strong,.detail-panel .recovery strong { margin-right:auto }
+.detail-panel .dag-progress:last-child { margin-bottom:0 }
+.detail-panel .dag-progress span { font-size:12px }
+.detail-panel .workflow-summary > details > summary { font-size:13px; color:var(--text-secondary) }
+.detail-panel .run-records { border:1px solid var(--border); border-radius:13px; overflow:hidden }
+.detail-panel .run-records > summary { padding:15px 20px }
+.detail-panel .run-records .round { border:0; border-top:1px solid var(--border); border-radius:0; box-shadow:none }
+.detail-panel .run-records .round > summary { font-size:13px; padding:12px 20px }
+
+.detail-panel .change-summary { font-size:13px; margin:8px 0 }
+.detail-panel .change-summary code { color:var(--text-secondary); white-space:pre-wrap; max-height:6em; overflow:auto }
+.detail-panel .review-impact { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:baseline; gap:6px 12px; background:var(--amber-bg); padding:14px; border-radius:var(--radius); font-size:13px }
+.detail-panel .review-impact strong { color:var(--amber) }
+.detail-panel .review-impact code { font-size:12px; white-space:pre-wrap }
+.detail-panel .review-impact p { grid-column:1/-1; color:var(--text); font-size:13px }
+.detail-panel .review-impact + p { margin-top:12px }
+.detail-panel .review-box .check pre { max-height:140px }
+.detail-panel .review-box pre.patch { max-height:min(40vh,420px) }
+
+.detail-panel .errors h2 { font-size:16px }
+.detail-panel .errors .check { margin-top:12px }
+.detail-panel .errors pre { background:var(--surface); color:var(--text); max-height:200px; margin-bottom:0 }
+.detail-panel .errors details { margin-top:10px }
+.detail-panel .errors p { max-height:12em; overflow:auto }
+.detail-panel .recovery { padding:17px 20px; background:var(--gray-bg); border:1px solid var(--border); border-radius:12px }
+.detail-panel .recovery p { font-size:13px; margin-top:8px; color:var(--text-secondary) }
+.detail-panel .recovery details { font-size:13px }
+.detail-panel #retry-confirm { border-top:1px solid var(--border); margin-top:14px; padding-top:6px }
+.detail-panel #retry-confirm pre { max-height:240px; background:var(--surface); border:1px solid var(--border) }
+.detail-panel #retry-confirm>div { justify-content:flex-end; margin-top:14px }
+.detail-panel #retry-error { color:var(--red); white-space:pre-wrap }
+@media(max-width:580px) {
+  .detail-panel .health-report { grid-template-columns:1fr; gap:9px; padding:12px 14px }
+  .detail-panel .health-report div { display:flex; justify-content:space-between; align-items:baseline; gap:12px }
+  .detail-panel .health-report dd { margin:0; font-size:14px; text-align:right }
+  .detail-panel .review-impact { grid-template-columns:1fr; gap:5px }
+  .detail-panel .review-impact p { margin:4px 0 }
+  .detail-panel .review-controls button { flex:auto; min-height:40px }
+  .detail-panel .review-controls [data-decision="approve"] { flex-basis:100% }
+  .detail-panel .recovery,.detail-panel .run-records > summary,.detail-panel .run-records .round > summary { padding:14px }
+  .detail-panel .btn-sm { min-height:36px }
+}

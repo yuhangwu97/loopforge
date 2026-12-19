@@ -4,6 +4,9 @@
 }
 .ex-overview>div { min-width:0; overflow-wrap:anywhere }
 .ex-overview .eyebrow { color:var(--accent) }
+#view-executors .ex-overview.ex-incomplete { background:var(--amber-bg); border-color:#edd8aa }
+.ex-incomplete .eyebrow,.ex-missing { color:var(--amber) }
+.ex-options { display:flex; flex-wrap:wrap; gap:8px }
 .ex-overview h2 { margin:5px 0 }
 .ex-overview p,.ex-form p { color:var(--text-secondary); font-size:13px }
 .ex-columns { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); gap:28px; margin-top:30px }
@@ -24,6 +27,8 @@
 .ex-form { padding:20px }
 .ex-form label { font-size:13px; font-weight:560 }
 .ex-form input { display:block; margin:7px 0 10px; width:100%; height:40px; font:13px var(--mono) }
+#ex-hint { display:grid; gap:8px; overflow-wrap:anywhere; line-height:1.65 }
+.ex-form .ex-disclosure { background:var(--amber-bg); color:var(--amber); padding:10px 12px; border-radius:8px }
 .ex-form .ex-error { color:var(--red); margin-top:12px; white-space:pre-wrap }
 @media(max-width:1020px) {
   .ex-columns { grid-template-columns:minmax(0,1fr); gap:24px }

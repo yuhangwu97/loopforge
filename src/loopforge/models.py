@@ -178,6 +178,12 @@ class LoopSummary(BaseModel):
     total_tokens: int
     last_action: str = ""
     review_available: bool = False
+    target_path: str = ""
+    sandbox: bool = False
+    web_kind: str | None = None
+    step_count: int = 0
+    completed_steps: int = 0
+    retried_as: str | None = None
     interrupted: bool = False
     created_at: str
 

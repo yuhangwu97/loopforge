@@ -229,14 +229,24 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
     """List loops, optionally filtered by status."""
     with get_conn() as conn:
         query = """
-            SELECT id, name, COALESCE(json_extract(config_json, '$.strategy'), 'fix') AS strategy,
-                   interrupted, status, current_round, best_score, total_tokens,
+            SELECT loops.id, name, COALESCE(json_extract(config_json, '$.strategy'), 'fix') AS strategy,
+                   runs.interrupted, runs.kind, retry.loop_id AS retried_as,
+                   status, current_round, best_score, total_tokens,
+                   json_extract(config_json, '$.target.path') AS target_path,
+                   json_extract(config_json, '$.constraints.sandbox') AS sandbox,
+                   CASE WHEN json_extract(config_json, '$.strategy') = 'workflow'
+                        THEN CAST(json_extract(config_json, '$.metadata.completed') AS INTEGER)
+                   END AS completed_steps,
+                   CASE WHEN json_extract(config_json, '$.strategy') = 'workflow'
+                        THEN CAST(json_extract(config_json, '$.metadata.step_count') AS INTEGER)
+                   END AS step_count,
                    created_at, COALESCE(
                        json_extract(errors_json, '$[#-1]'),
                        json_extract(rounds_json, '$[#-1].actions[#-1].description'),
                        json_extract(rounds_json, '$[#-1].plan'), ''
                    ) AS last_action
-            FROM loops LEFT JOIN web_runs ON web_runs.loop_id = loops.id
+            FROM loops LEFT JOIN web_runs AS runs ON runs.loop_id = loops.id
+            LEFT JOIN web_runs AS retry ON retry.retry_of = loops.id
         """
         if status:
             query += " WHERE status = ?"
@@ -252,6 +262,12 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
                 "strategy": r["strategy"],
                 "status": r["status"],
                 "interrupted": bool(r["interrupted"]),
+                "web_kind": r["kind"],
+                "target_path": r["target_path"] or "",
+                "sandbox": bool(r["sandbox"]),
+                "completed_steps": r["completed_steps"] or 0,
+                "step_count": r["step_count"] or 0,
+                "retried_as": r["retried_as"],
                 "current_round": r["current_round"],
                 "best_score": r["best_score"],
                 "total_tokens": r["total_tokens"],

@@ -5,12 +5,13 @@ const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<',
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 
 const statusLabels = {
-  awaiting_approval:'Needs review', planning:'Planning', acting:'Acting', evaluating:'Evaluating',
-  deciding:'Deciding', idle:'Idle', paused:'Paused', done:'Completed', failed:'Failed', cancelled:'Cancelled'
+  awaiting_approval:t('待审批','Needs review'),planning:t('规划中','Planning'),acting:t('执行中','Acting'),
+  evaluating:t('检查中','Evaluating'),deciding:t('评估中','Deciding'),idle:t('等待中','Idle'),paused:t('已暂停','Paused'),
+  done:t('已完成','Completed'),failed:t('失败','Failed'),cancelled:t('已取消','Cancelled')
 };
 const groups = [
-  ['all', 'All tasks', 'strategies'], ['awaiting_approval', 'Needs review', 'clock'],
-  ['running', 'Running', 'running'], ['done', 'Completed', 'done'], ['failed', 'Failed', 'failed']
+  ['all', t('全部','All')], ['awaiting_approval', statusLabels.awaiting_approval],
+  ['running', t('运行中','Running')], ['done', statusLabels.done], ['failed', statusLabels.failed]
 ];
 const isRunning = status => ['planning', 'acting', 'evaluating', 'deciding'].includes(status);
 const statusGroup = status => isRunning(status) ? 'running' : status;
@@ -28,11 +29,16 @@ function toast(message, type='info') {
 }
 
 async function api(path, options) {
-  const response = await fetch(BASE + '/api/v1/' + path, {signal: AbortSignal.timeout(15000), ...options});
+  let response;
+  try {
+    response = await fetch(BASE + '/api/v1/' + path, {signal: AbortSignal.timeout(15000), ...options});
+  } catch (error) {
+    throw new Error(error.name === 'TimeoutError' ? t('请求超时。','Request timed out.') : t('无法连接到服务。','Could not reach the server.'));
+  }
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
     if (response.status === 401 && window.sessionRole) location.reload();
-    throw Object.assign(new Error(typeof error.detail === 'string' ? error.detail : 'Request failed (' + response.status + ')'), {status:response.status});
+    throw Object.assign(new Error(apiError(error.detail,response.status)), {status:response.status, detail:error.detail});
   }
   return response.json();
 }
@@ -60,17 +66,18 @@ function route() {
     byId('view-' + link.dataset.view).classList.toggle('hidden', !active);
     byId('toolbar-' + link.dataset.view)?.classList.toggle('hidden', !active);
   }
-  byId('crumb').textContent = view[0].toUpperCase() + view.slice(1);
+  byId('crumb').textContent = tabs.find(a=>a.dataset.view===view).querySelector('span').textContent;
   byId('crumb').href = '#' + view;
   byId('crumb-task').hidden = !selectedId;
   byId('crumb-task').textContent = selectedId || '';
-  document.querySelector('.crumb-parent').textContent = ['environment','access','executors'].includes(view) ? 'Settings' : 'Workspace';
+  document.querySelector('.crumb-parent').textContent = ['environment','access','executors'].includes(view) ? t('设置','Settings') : t('工作区','Workspace');
   document.title = (selectedId || byId('crumb').textContent) + ' · LoopForge';
   byId('detail').hidden = !selectedId;
   byId('task-home').hidden = Boolean(selectedId);
   document.body.classList.remove('menu-open');
   syncMenu();
   window.scrollTo(0,0);
+  if (view === 'tasks' && !selectedId) loadHome();
   if (view === 'projects') projectsPage.load();
   if (view === 'executors') executorsPage.load();
   if (view === 'access') loadAccess();
@@ -79,14 +86,14 @@ function route() {
   if (view === 'workflows') workflowEditor.connect();
   if (view === 'agents') workflowEditor.roles();
   if (selectedId && byId('detail').dataset.id !== selectedId) {
-    byId('detail').textContent = 'Loading task…';
+    byId('detail').textContent = t('正在读取任务…','Loading task…');
     delete byId('detail').dataset.id;
   }
 }
 
 function connection(online) {
   byId('offline').hidden = online;
-  byId('connection').textContent = online ? 'Connected' : 'Disconnected';
+  byId('connection').textContent = online ? t('已连接','Connected') : t('连接中断','Disconnected');
   byId('connection').className = online ? 'online' : 'offline';
 }
 
@@ -107,11 +114,14 @@ async function refresh(force = false) {
       byId('task-count').hidden = !tasks.length;
       byId('welcome').hidden = !!tasks.length;
       byId('history').hidden = !tasks.length;
-      document.querySelector('.heading [data-demo]').hidden = !tasks.length;
+      if (!tasks.length) byId('welcome').innerHTML = icon('tasks') + '<strong>' + t('还没有任务记录','No tasks yet') + '</strong><p>' +
+        (window.sessionRole === 'viewer' ? t('成员发起任务后，可在这里查看进度和结果。','Shared tasks will appear here.') :
+        t('启动任务后，在这里查看进度、审批修改和阅读报告。','Track progress, review changes and read results here once a task starts.')) + '</p>';
+      showAttention();
       updateStrategies();
       renderTable();
     } else {
-      document.querySelectorAll('time[datetime]').forEach(t => t.textContent=timeAgo(t.dateTime));
+      byId('tbody').querySelectorAll('time[datetime]').forEach(t => t.textContent=timeAgo(t.dateTime));
     }
     const task = tasks.find(t => t.id === selectedId);
     const needsDetail = selectedId !== byId('detail').dataset.id || !lastDetail;
@@ -122,7 +132,7 @@ async function refresh(force = false) {
   } catch {
     if (version !== refreshId) return;
     connection(false);
-    byId('loading').textContent = 'Waiting for the server…';
+    byId('loading').textContent = t('正在等待服务恢复…','Waiting for the server…');
   } finally {
     if (version === refreshId) {
       const busy = tasks.some(t => isRunning(t.status) || t.status === 'idle');
@@ -140,7 +150,7 @@ async function runDemo() {
     const task = await api('demo', {method:'POST'});
     await openTask(task.id);
   } catch (error) {
-    toast('Could not start demo. ' + error.message, 'error');
+    toast(t('无法启动演示。','Could not start demo. ') + error.message, 'error');
   } finally {
     demoPending = false;
     buttons.forEach(b => b.disabled = false);
@@ -149,50 +159,90 @@ async function runDemo() {
 
 function timeAgo(iso) {
   const seconds = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (seconds < 60) return 'Just now';
-  if (seconds < 3600) return Math.floor(seconds / 60) + 'm ago';
-  if (seconds < 86400) return Math.floor(seconds / 3600) + 'h ago';
-  return Math.floor(seconds / 86400) + 'd ago';
+  if (seconds < 60) return t('刚刚','Just now');
+  if (seconds < 3600) return Math.floor(seconds / 60) + t(' 分钟前','m ago');
+  if (seconds < 86400) return Math.floor(seconds / 3600) + t(' 小时前','h ago');
+  return new Date(iso).toLocaleDateString(t('zh-CN','en'), {month:'short',day:'numeric'});
 }
 
 function updateStrategies() {
   const menu = byId('strategy'), previous = menu.value;
-  const values = [...new Set(tasks.map(t => t.strategy))].sort();
-  menu.replaceChildren(new Option('All strategies',''), ...values.map(s => new Option(s,s)));
+  const values = [...new Set(tasks.map(task => task.strategy))].sort();
+  menu.replaceChildren(new Option(t('全部类型','All types'),''), ...values.map(s => new Option(strategyLabel(s),s)));
   if (values.includes(previous)) menu.value = previous;
+}
+
+function showAttention() {
+  const strip = byId('attention');
+  const approvals = tasks.filter(item => item.status === 'awaiting_approval' && item.review_available);
+  const failures = tasks.filter(item => item.status === 'failed' && !item.retried_as);
+  const item = approvals.at(-1) || failures[0];
+  strip.hidden = !item || window.sessionRole !== 'owner';
+  if (strip.hidden) return;
+  const waiting = approvals.length > 0;
+  const title = waiting ? t(approvals.length+' 项修改待审批',approvals.length+' awaiting review')
+    : t(failures.length+' 个任务未完成',failures.length+' failed');
+  strip.className = waiting ? 'pending' : 'issues';
+  strip.innerHTML = `${icon(waiting?'clock':'failed')}<strong>${title}</strong><span>${esc(displayTaskName(item))}</span>
+    <a href="#tasks/${encodeURIComponent(item.id)}" class="text-btn">${waiting?t('查看差异','Review diff'):t('查看原因','Inspect failure')}${icon('arrow')}</a>`;
+}
+
+function displayTaskName(item) {
+  if (item.web_kind === 'demo') return t('演示 · 修复加法错误',item.name);
+  if (item.name === 'Project health' && item.strategy === 'workflow') return t('Python 项目检查',item.name);
+  return item.name;
+}
+
+function taskRow(item) {
+  const workflow = item.strategy === 'workflow';
+  const project = taskProject(item);
+  const detail = '#tasks/' + encodeURIComponent(item.id);
+  const progress = workflow && item.step_count
+    ? `<progress aria-label="${t('已完成步骤','Completed steps')}" value="${item.completed_steps}" max="${item.step_count}"></progress><span>${item.completed_steps}/${item.step_count} ${t('步','steps')}</span>`
+    : item.current_round ? t('第 '+item.current_round+' 轮','Round '+item.current_round) : '—';
+  const pending = item.status === 'awaiting_approval' && item.review_available;
+  const action = pending ? t('查看差异','Review diff') : item.status === 'failed' ? t('查看原因','Inspect')
+    : item.status === 'done' ? t('查看结果','View results') : t('查看详情','Details');
+  const name = displayTaskName(item);
+  const secondary = [project,strategyLabel(item.strategy)].filter(Boolean).join(' · ');
+  const created = `<time datetime="${esc(item.created_at)}" title="${esc(new Date(item.created_at).toLocaleString())}">${timeAgo(item.created_at)}</time>`;
+  const glyph = item.web_kind === 'demo' ? 'play' : ['workflow','fix','review','generate','refactor','optimize'].includes(item.strategy) ?
+    (workflow ? 'workflows' : item.strategy) : 'tasks';
+  return `<tr>
+    <td><div class="task-cell"><span class="tile ${workflow?'violet':'blue'}">${icon(glyph)}</span>
+      <div><a class="task-name" href="${detail}" title="${esc(item.name)}">${esc(name)}</a>
+        <small title="${esc(secondary)}"><span>${esc(secondary || item.id)}</span>${created}</small></div></div></td>
+    <td>${item.interrupted ? '<span class="badge failed">'+t('已中断','Interrupted')+'</span>' : badge(item.status)}</td>
+    <td><div class="task-progress ${esc(statusGroup(item.status))}">${progress}</div></td>
+    <td>${item.sandbox ? 'Docker' : t('本机','Host')}</td>
+    <td>${created}</td>
+    <td class="row-action"><a href="${detail}" aria-label="${esc(action+' · '+name)}">${action}${icon('right')}</a></td>
+  </tr>`;
 }
 
 function renderTable() {
   const query = byId('search').value.toLowerCase().trim();
-  const strategy = byId('strategy').value, status = byId('status').value;
-  const matches = tasks.filter(t => (!strategy || strategy === t.strategy) &&
-    (!query || [t.id,t.name,t.last_action].some(v => v?.toLowerCase().includes(query))));
-  const belongs = (t, key) => key === 'all' || statusGroup(t.status) === key;
+  const strategy = byId('strategy').value, status = byId('status').value || 'all';
+  const matches = tasks.filter(item => (!strategy || strategy === item.strategy) &&
+    (!query || [item.id,item.name,item.last_action,item.target_path,taskProject(item),strategyLabel(item.strategy),
+      displayTaskName(item)].some(v => v?.toLowerCase().includes(query))));
+  const belongs = (item,key) => key === 'all' || statusGroup(item.status) === key;
   for (const button of byId('groups').children) {
     const key = button.dataset.group;
-    button.setAttribute('aria-pressed', String(key === status));
-    button.querySelector('strong').textContent = matches.filter(t => belongs(t,key)).length;
+    button.setAttribute('aria-pressed',String(key === status));
+    const count = matches.filter(item => belongs(item,key)).length;
+    button.querySelector('strong').textContent = count;
+    button.classList.toggle('nonzero',count>0);
   }
-  const filtered = matches.filter(t => belongs(t,status));
-  page = Math.min(page, Math.max(0, Math.ceil(filtered.length/pageSize) - 1));
+  const select = byId('status');
+  select.classList.toggle('extra', status !== 'all' && !select.selectedOptions[0]?.hidden);
+  const filtered = matches.filter(item => belongs(item,status));
+  page = Math.min(page,Math.max(0,Math.ceil(filtered.length/pageSize)-1));
   const offset = page * pageSize;
-  byId('tbody').innerHTML = filtered.slice(offset,offset + pageSize).map(t => {
-    const info = t.last_action || t.id;
-    const pending = t.status === 'awaiting_approval' && t.review_available && window.sessionRole === 'owner';
-    const hasScore = t.current_round > 1 || ['done','failed'].includes(t.status);
-    return `<tr>
-      <td><a class="task-name" href="#tasks/${encodeURIComponent(t.id)}">${esc(t.name)}</a>
-        <small title="${esc(info)}">${esc(info)}</small></td>
-      <td>${t.interrupted ? '<span class="badge failed">Interrupted</span>' : badge(t.status)}</td>
-      <td><code>${esc(t.strategy)}</code></td>
-      <td>${t.current_round}</td><td><code>${hasScore ? t.best_score.toFixed(2) : '—'}</code></td>
-      <td><time datetime="${esc(t.created_at)}" title="${esc(new Date(t.created_at).toLocaleString())}">${timeAgo(t.created_at)}</time></td>
-      <td class="row-action">${pending ? 'Review diff' : ''}${icon('right')}</td>
-    </tr>`;
-  }).join('');
+  byId('tbody').innerHTML = filtered.slice(offset,offset+pageSize).map(taskRow).join('');
   byId('no-results').hidden = filtered.length > 0;
   byId('pages').hidden = filtered.length <= pageSize;
-  byId('range').textContent = `${offset + 1}–${Math.min(offset + pageSize,filtered.length)} of ${filtered.length}`;
+  byId('range').textContent = `${offset+1}–${Math.min(offset+pageSize,filtered.length)} / ${filtered.length}`;
   byId('prev').disabled = page === 0;
   byId('next').disabled = offset + pageSize >= filtered.length;
 }
@@ -205,45 +255,45 @@ async function loadStrategies() {
     list.innerHTML = strategies.map(s => `
       <button class="dir-row" data-strategy="${esc(s.name)}">
         <span class="tile ${Object.hasOwn(colors,s.name) ? colors[s.name] : 'blue'}">${icon(Object.hasOwn(colors,s.name) ? s.name : 'strategies')}</span>
-        <span><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small></span>
-        <span class="text-btn">New task ${icon('arrow')}</span>
+        <span><strong>${esc(strategyLabel(s.name))}</strong><small>${esc(strategyHelp(s.name) || s.description)}</small></span>
+        <span class="text-btn">${t('新建任务','New task')} ${icon('arrow')}</span>
       </button>`).join('');
     list.querySelectorAll('button').forEach(b => {
       if (window.sessionRole === 'owner') b.onclick = () => openDialog(b.dataset.strategy);
       else b.disabled = true;
     });
-  } catch (e) { list.textContent = 'Could not load strategies. ' + e.message; }
+  } catch (e) { list.textContent = t('无法读取任务类型。','Could not load strategies. ') + e.message; }
 }
 
 async function loadEnvironment() {
   const version = ++environmentId;
   const panel = byId('environment');
-  panel.textContent = 'Checking server configuration…';
+  panel.textContent = t('正在检查服务配置…','Checking server configuration…');
   try {
     const env = await api('environment');
     if (version !== environmentId) return;
     byId('version').textContent = 'v' + env.version;
     const row = (name, info, ok, key=false) => `
       <div class="dir-row"><span><strong>${name}</strong><small>${info}</small></span>
-      <span class="badge ${ok ? 'done' : 'idle'}">${key ? ok ? 'Configured' : 'Not set' : ok ? 'Detected' : 'Not found'}</span></div>`;
+      <span class="badge ${ok ? 'done' : 'idle'}">${key ? ok ? t('已配置','Configured') : t('未配置','Not set') : ok ? t('已检测到','Detected') : t('未检测到','Not found')}</span></div>`;
     panel.innerHTML = `
-      <p>Default model &nbsp; <code>${esc(env.default_model || 'Check LOOPFORGE_MODEL')}</code></p>
-      <div class="section-heading"><h2>Local tools</h2></div>
+      <p>${t('默认模型','Default model')} &nbsp; <code>${esc(env.default_model || 'Check LOOPFORGE_MODEL')}</code></p>
+      <div class="section-heading"><h2>${t('本机工具','Local tools')}</h2></div>
       <div class="directory">
-        ${row('Git', 'Required for isolated workflows', env.git)}
-        ${row('Docker CLI', 'Optional for offline checks in a sandbox', env.docker)}
-        ${row('Codex CLI', 'Use codex as an executor', env.runners.codex)}
-        ${row('Claude Code CLI', 'Use claude-code as an executor', env.runners['claude-code'])}
+        ${row('Git', t('工作流需要 Git 仓库','Required for isolated workflows'), env.git)}
+        ${row('Docker CLI', t('用于离线沙箱检查','Optional for offline checks in a sandbox'), env.docker)}
+        ${row('Codex CLI', t('使用 codex 执行任务','Use codex as an executor'), env.runners.codex)}
+        ${row('Claude Code CLI', t('使用 claude-code 执行任务','Use claude-code as an executor'), env.runners['claude-code'])}
       </div>
-      <div class="section-heading"><h2>Model API keys</h2></div>
+      <div class="section-heading"><h2>${t('模型 API 密钥','Model API keys')}</h2></div>
       <div class="directory">
         ${row('Anthropic','ANTHROPIC_API_KEY',env.api_keys.anthropic,true)}
         ${row('DeepSeek','DEEPSEEK_API_KEY',env.api_keys.deepseek,true)}
         ${row('OpenAI','OPENAI_API_KEY',env.api_keys.openai,true)}
       </div>
-      <p class="note">This checks for executables and environment variables only. It does not verify logins, API access, Docker images or remote workers. Restart the server after changing its environment.</p>`;
+      <p class="note">${t('只检测命令与密钥是否存在。不会验证登录、API 权限、镜像或远程工作进程。更新环境变量后请重启服务。','This checks executables and keys only. It does not verify logins, API access, images or remote workers. Restart after changing the environment.')}</p>`;
   } catch (e) {
-    if (version === environmentId) panel.textContent = 'Could not check setup. ' + e.message;
+    if (version === environmentId) panel.textContent = t('无法检查环境。','Could not check setup. ') + e.message;
   }
 }
 
@@ -254,27 +304,46 @@ function syncMenu() {
   byId('sidebar').inert = mobile.matches && !open;
 }
 
+const compactHistory = matchMedia('(max-width: 610px)');
+function syncHistoryFilters() {
+  // On a phone, move less urgent filters to More without resetting the selection.
+  const select = byId('status');
+  const current = select.value;
+  for (const [index, [key, name]] of groups.entries()) {
+    const inMenu = compactHistory.matches && ['done','failed'].includes(key);
+    byId('groups').children[index].hidden = inMenu;
+    const option = select.options[index];
+    option.textContent = inMenu ? name : t('更多状态','More');
+    option.hidden = option.disabled = !inMenu && key !== 'all';
+  }
+  select.value = current;
+  renderTable();
+}
+
 function initDashboard() {
   byId('access-note').textContent = window.sessionRole === 'operator'
-    ? 'Open Projects to start a Docker workflow. Changes require the workspace owner.'
-    : 'You have read-only access. Browse projects, runs and results here.';
+    ? t('可以在已接入项目上运行 Docker 检查。写回修改需要所有者审批。','You can run Docker checks on connected projects. Changes require the owner.')
+    : t('你有只读权限，可以查看项目、任务和运行结果。','You have read-only access. Browse projects, runs and results here.');
   if (window.sessionRole === 'viewer') byId('wf-run').hidden = true;
   if (window.sessionRole === 'operator') {
     byId('wf-sandbox').disabled = byId('wf-target').readOnly = true;
   }
-  for (const [key, name, glyph] of groups) {
+  byId('home-add').onclick = () => projectsPage.add();
+  for (const [key, name] of groups) {
     const button = document.createElement('button');
     button.dataset.group = key;
-    button.innerHTML = `${icon(glyph)} ${name}<strong>0</strong>`;
+    button.innerHTML = `${name}<strong>0</strong>`;
     button.onclick = () => {
       byId('status').value = key;
       page = 0;
       renderTable();
     };
     byId('groups').appendChild(button);
-    byId('status').add(new Option(key === 'all' ? 'All statuses' : name, key));
+    byId('status').add(new Option(name, key));
   }
   for (const key of ['idle','paused','cancelled']) byId('status').add(new Option(statusLabels[key],key));
+  compactHistory.addEventListener('change',syncHistoryFilters);
+  syncHistoryFilters();
   for (const id of ['strategy','status','search']) byId(id).oninput = () => { page = 0; renderTable(); };
   byId('clear').onclick = () => {
     byId('search').value = byId('strategy').value = '';
@@ -285,13 +354,14 @@ function initDashboard() {
   byId('prev').onclick = () => { page--; renderTable(); };
   byId('next').onclick = () => { page++; renderTable(); };
   byId('tbody').onclick = event => {
-    if (event.target.closest('a') || window.getSelection().toString()) return;
+    if (event.target.closest('a') || window.getSelection()?.type === 'Range') return;
     event.target.closest('tr')?.querySelector('a').click();
   };
   document.querySelectorAll('[data-demo]').forEach(b => b.onclick = runDemo);
   byId('reload').onclick = async () => {
     byId('reload').disabled = true;
-    if (view === 'projects') projectsPage.load();
+    if (view === 'tasks' && !selectedId) await loadHome();
+    if (view === 'projects') await projectsPage.load();
     if (view === 'executors') executorsPage.load();
     if (view === 'access') loadAccess();
     if (view === 'strategies') loadStrategies();
@@ -328,15 +398,17 @@ function initDashboard() {
 }
 
 function openWorkflowProject(path) {
+  if (byId('wf-target').value !== path && workflowEditor.hasUnsavedChanges() &&
+      !confirm(t('当前编辑器有未保存的内容。保留工作流并切换到新项目？','Keep the unsaved workflow and change its target project?'))) return;
   byId('wf-target').value = path;
   byId('wf-files').value = '';
   switchView('workflows');
 }
 
 function fillProjects(select, input, projects, registeredOnly = false) {
-  select.replaceChildren(new Option(registeredOnly ? 'Choose a registered project' : 'Custom path', ''));
+  select.replaceChildren(new Option(registeredOnly ? t('选择已接入的项目','Choose a registered project') : t('自定义路径','Custom path'), ''));
   for (const item of projects) {
-    const option = new Option(item.name + (item.available ? '' : ' · unavailable'), item.path);
+    const option = new Option(item.name + (item.available ? '' : t(' · 不可用',' · unavailable')), item.path);
     option.disabled = !item.available;
     select.add(option);
   }

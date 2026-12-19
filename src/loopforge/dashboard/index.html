@@ -13,9 +13,11 @@
 <link rel="stylesheet" href="/assets/executors.css">
 <link rel="stylesheet" href="/assets/recovery.css">
 <link rel="stylesheet" href="/assets/access.css">
+<link rel="stylesheet" href="/assets/home.css">
 </head>
 <body>
 <form id="signin" hidden>
+  <button class="language-btn" data-lang-switch type="button"></button>
   <div class="auth-card">
     <div class="brand"><img src="/assets/mark.svg" alt="" width="32" height="32">LoopForge</div>
     <h1>Sign in to your workspace</h1>
@@ -56,6 +58,7 @@
     <span class="crumb-parent">Workspace</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#right"/></svg><a id="crumb" href="#tasks">Tasks</a>
     <span id="crumb-task" hidden></span>
     <span class="spacer"></span>
+    <button class="language-btn" data-lang-switch type="button"></button>
     <span id="member-name"></span><span id="member-role"></span>
     <button class="btn btn-ghost btn-sm" id="signout" title="Sign out" aria-label="Sign out"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#signout"/></svg>Sign out</button>
     <button class="icon-btn" id="reload" title="Refresh" aria-label="Refresh"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg></button>
@@ -83,48 +86,39 @@
   <section class="content" id="view-tasks">
     <div id="task-home">
       <div class="heading">
-        <div><h1>Tasks</h1><p>Run checks, review patches and track results.</p></div>
-        <button class="btn btn-secondary" data-demo hidden><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>
-        <button class="btn btn-primary owner-only" onclick="openDialog()"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>New task</button>
+        <div><h1>Task dashboard</h1></div>
+        <button class="btn btn-ghost" data-demo><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>
+        <button class="btn btn-secondary owner-only" id="home-add"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>Add project</button>
       </div>
       <p id="access-note"></p>
+      <div id="launcher" aria-live="polite"><div class="launcher-loading">Loading projects…</div></div>
+      <div id="attention" hidden></div>
       <p id="loading" role="status">Loading tasks…</p>
-      <div id="welcome" hidden>
-        <div class="hero">
-          <div>
-            <div class="eyebrow"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#terminal"/></svg>Interactive demo</div>
-            <h2>Review your first fix</h2>
-            <p>See a check fail, inspect the proposed change and approve a fix in a temporary project.</p>
-            <div class="start"><button class="btn btn-primary" data-demo><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>No API key needed</div>
-          </div>
-          <img src="/assets/preview.svg" alt="" width="440" height="240">
-        </div>
-        <div class="section-heading"><h2>Start with your code</h2><a class="text-btn" href="#strategies">All strategies <svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></a></div>
-        <div class="shortcuts">
-          <button onclick="openDialog('fix')"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#fix"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Fix a failure</strong><span>Use a failing check to guide a repair and verify the result.</span></button>
-          <button onclick="openDialog('review')"><span class="tile blue"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#review"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Review code</strong><span>Find bugs and inspect suggested changes before writing.</span></button>
-          <a href="#workflows"><span class="tile teal"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Build a workflow</strong><span>Chain steps in a Git copy and approve the final patch.</span></a>
-        </div>
-        <a class="setup-link" href="#environment"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#environment"/></svg><strong>Check your setup</strong><span>See which tools and models are configured.</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#right"/></svg></a>
-      </div>
-
+      <div id="welcome" hidden></div>
       <div id="history" hidden>
-        <div id="groups" aria-label="Filter tasks by status" role="group"></div>
-        <div class="filters">
-          <label class="search"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg><input type="search" id="search" placeholder="Search by name, ID or action" aria-label="Search tasks"><kbd>/</kbd></label>
-          <select id="strategy" class="select" aria-label="Filter strategy"></select>
-          <select id="status" class="select" aria-label="Filter status"></select>
+        <div class="section-heading">
+          <h2>Task history</h2>
+          <div class="filters">
+            <label class="search"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg><input type="search" id="search" placeholder="Search tasks, projects or IDs" aria-label="Search tasks"><kbd>/</kbd></label>
+            <select id="strategy" class="select" aria-label="Filter strategy"></select>
+          </div>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Task</th><th>Status</th><th>Strategy</th><th>Round</th><th>Best score</th><th>Created</th><th></th></tr></thead>
-            <tbody id="tbody"></tbody>
-          </table>
-          <div id="no-results" hidden>No tasks match your filters. <button class="text-btn" id="clear">Clear filters</button></div>
-          <div class="pages" id="pages" hidden>
-            <span id="range"></span>
-            <button class="btn btn-secondary btn-sm" id="prev">Previous</button>
-            <button class="btn btn-secondary btn-sm" id="next">Next</button>
+        <div class="history-panel">
+          <div class="status-tabs">
+            <div id="groups" aria-label="Filter tasks by status" role="group"></div>
+            <select id="status" class="select" aria-label="More statuses"></select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Task</th><th>Status</th><th>Progress</th><th>Check environment</th><th>Created</th><th></th></tr></thead>
+              <tbody id="tbody"></tbody>
+            </table>
+            <div id="no-results" hidden>No tasks match your filters. <button class="text-btn" id="clear">Clear filters</button></div>
+            <div class="pages" id="pages" hidden>
+              <span id="range"></span>
+              <button class="btn btn-secondary btn-sm" id="prev">Previous</button>
+              <button class="btn btn-secondary btn-sm" id="next">Next</button>
+            </div>
           </div>
         </div>
       </div>
@@ -260,11 +254,13 @@
 </main>
 </div>
 <div class="toast-container" id="toasts" role="status"></div>
+<script src="/assets/i18n.js"></script>
 <script src="/assets/dashboard.js"></script>
 <script src="/assets/detail.js"></script>
 <script src="/assets/composer.js"></script>
 <script src="/assets/dag.js"></script>
 <script src="/assets/workflows.js"></script>
+<script src="/assets/home.js"></script>
 <script src="/assets/projects.js"></script>
 <script src="/assets/executors.js"></script>
 <script src="/assets/access.js"></script>

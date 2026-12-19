@@ -1,11 +1,11 @@
 // The view uses array indices only for DOM handles. YAML edges always reference step names.
-function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remove, error, add}) {
+function createDagCanvas({el, kind, kinds, icons, summary, nodeStatus, commit, select, remove, error, add}) {
   const board = el('viewport'), plane = el('plane'), cards = el('cards'), edges = el('edges');
   const W = 188, H = 96;
   let steps, graph, active, parents, points, source = null, drag = null;
   let vertical = false, zoom = 1, x = 0, y = 0, refit = true;
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
-  const hint = message => el('hint').textContent = message || 'Drag nodes · Link ports · Click a line to remove';
+  const hint = message => el('hint').textContent = message || t('拖动节点 · 连接端口 · 点击连线移除依赖','Drag nodes · Link ports · Click a line to remove');
   const translate = p => 'translate(' + p.x + 'px,' + p.y + 'px)';
   function transform() {
     plane.style.transform = translate({x,y}) + ' scale(' + zoom + ')';
@@ -134,7 +134,7 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
       }
       const key=(active===a||active===b||end)?'blue':'muted';
       svg+='<path d="'+d+'" class="wire '+key+'" marker-end="url(#arrow-'+key+')"/>';
-      if(!end) svg+='<path d="'+d+'" class="hit" data-a="'+a+'" data-b="'+b+'"><title>Remove dependency</title></path>';
+      if(!end) svg+='<path d="'+d+'" class="hit" data-a="'+a+'" data-b="'+b+'"><title>'+t('移除依赖','Remove dependency')+'</title></path>';
     }
     parents.forEach((list,b)=>list.forEach(a=>wire(a,b)));
     if (mouse && source!=null) wire(source,null,mouse);
@@ -151,15 +151,15 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
     if(drop) {
       graph.needs[steps[b].name]=list.filter(n=>n!==key);
     } else {
-      if(list.includes(key)) return error('This dependency already exists.');
-      if(kind(steps[a])==='review') return error('Review must be the final node.');
+      if(list.includes(key)) return error(t('该依赖已存在。','This dependency already exists.'));
+      if(kind(steps[a])==='review') return error(t('评审必须是最后一个节点。','Review must be the final node.'));
       const seen=new Set();
       function visits(i) {
         if(seen.has(i)) return false;
         seen.add(i);
         return i===b || parents[i].some(visits);
       }
-      if(visits(a)) return error('Cannot connect these nodes: dependency cycle.');
+      if(visits(a)) return error(t('这样连接会形成循环依赖，请改选其他节点。','Cannot connect these nodes: dependency cycle.'));
       list.push(key);
     }
     // Keep the layout stable as edges change.
@@ -170,16 +170,16 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
     reset();
     source=i;
     cards.children[i].classList.add('linking');
-    hint('Choose the next node · Esc to cancel');
+    hint(t('选择下一个节点，按 Esc 取消','Choose the next node · Esc to cancel'));
   }
   function dependencies() {
     const box=el('deps');
     box.replaceChildren();
     const label=document.createElement('label');
-    label.textContent='Depends on';
+    label.textContent=t('前置依赖','Depends on');
     const select=document.createElement('select');
     select.className='select';
-    select.add(new Option(parents[active].length?'Add dependency…':'No dependencies · Start node',''));
+    select.add(new Option(parents[active].length?t('添加依赖…','Add dependency…'):t('无依赖，作为起始节点','No dependencies · Start node'),''));
     steps.forEach((s,i)=>{
       if(i!==active && !parents[active].includes(i) && kind(s)!=='review') select.add(new Option(s.name,i));
     });
@@ -194,7 +194,7 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
       const button=document.createElement('button');
       button.className='dag-chip';
       button.textContent=steps[i].name+'  ×';
-      button.setAttribute('aria-label','Remove dependency '+steps[i].name);
+      button.setAttribute('aria-label',t('移除依赖 ','Remove dependency ')+steps[i].name);
       button.onclick=()=>link(i,active,true);
       box.append(button);
     });
@@ -223,8 +223,8 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
       button.className='dag-node';
       button.setAttribute('aria-pressed',String(i===active));
       const status=states?.[s.name];
-      const badge=status || (!parents[i].length?'Start':parents[i].length>1?'Join':'');
-      const detail=s.outputs?.length ? '→ '+s.outputs.join(', ') : summary(s).replace(/^(Check|Branch|Parallel|Review) · /,'');
+      const badge=nodeStatus(status) || (!parents[i].length?t('起点','Start'):parents[i].length>1?t('汇合','Join'):'');
+      const detail=s.outputs?.length ? '→ '+s.outputs.join(', ') : summary(s,true);
       button.innerHTML='<span class="dag-type"><span class="wf-icon '+type+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="'+icons[type]+'"/></svg></span>'+kinds[type]+'<small></small></span><strong></strong><span class="dag-detail"></span>';
       button.querySelector('strong').textContent=s.name;
       button.querySelector('small').textContent=badge;
@@ -237,7 +237,7 @@ function createDagCanvas({el, kind, kinds, icons, summary, commit, select, remov
         if(type==='review' && port==='out') continue;
         const handle=document.createElement('button');
         handle.className='dag-port '+port;
-        handle.title=(port==='out'?'Connect from ':'Connect to ')+s.name;
+        handle.title=(port==='out'?t('从此节点连出 · ','Connect from '):t('连接到此节点 · ','Connect to '))+s.name;
         handle.setAttribute('aria-label',handle.title);
         handle.onclick=e=>{
           if(e.detail) return;

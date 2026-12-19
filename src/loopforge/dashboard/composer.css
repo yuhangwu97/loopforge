@@ -1,73 +1,116 @@
 #task-composer {
-  --composer-line: #e4e5ec;
   margin: auto;
   padding: 0;
-  width: min(560px, 100vw - 24px);
+  width: min(624px, 100vw - 24px);
   max-width: none;
   max-height: none;
-  border: 1px solid var(--composer-line);
+  overflow: hidden;
+  border: 1px solid var(--border);
   border-radius: 14px;
-  color: #202132;
-  background: #fff;
+  color: var(--text);
+  background: var(--surface);
   box-shadow: 0 24px 70px #16192b38;
 }
 #task-composer::backdrop { background: #15162966; }
 #task-composer form {
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(100vh - 28px);
+  max-height: calc(100dvh - 28px);
 }
-#task-composer :is(header, footer) { display: flex; gap: 10px; align-items: center; padding: 14px 24px; }
-#task-composer header { justify-content: space-between; border-bottom: 1px solid var(--composer-line); }
-#task-composer h2 { font: 650 18px/1.4 var(--font); letter-spacing: -.4px; margin: 0; }
-#task-composer header button { padding: 6px; margin-right: -6px; }
-#task-composer footer { justify-content: flex-end; border-top: 1px solid var(--composer-line); }
-#task-composer footer button { min-height: 36px; }
-.composer-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
-#task-composer fieldset { display: grid; min-width: 0; gap: 16px; padding: 0; border: 0; margin: 0; }
+#task-composer :is(header, footer) { display: flex; gap: 10px; align-items: center; padding: 12px 22px; }
+#task-composer header { border-bottom: 1px solid var(--border); }
+#task-composer h2 { margin: 0; }
+#task-composer header button { margin-left: auto; margin-right: -6px; }
+#dlg-step { padding: 2px 8px; border-radius: 12px; font: 550 12px/1.5 var(--font); background: #f0eeff; color: var(--accent); }
+#task-composer footer { justify-content: flex-end; border-top: 1px solid var(--border); }
+#task-composer footer [data-dismiss] { margin-right: auto; }
+#task-composer footer button { min-height: 38px; }
+#dlg-submit { min-width: 104px; }
+.composer-body { overflow-y: auto; overscroll-behavior: contain; padding: 16px 22px; }
+#task-composer fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; min-width: 0; padding: 0; border: 0; }
 #task-composer fieldset:disabled { opacity: .66; }
-.composer-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
-#task-composer :is(label, summary) { min-width: 0; font: 550 13px/1.45 var(--font); }
-#task-composer :is(p, span) { font: 400 12px/1.5 var(--font); color: #626577; }
-#task-composer fieldset > p { margin: -10px 0 0; }
-#task-composer :is(.input, .select) {
-  display: block;
-  margin-top: 6px;
-  width: 100%;
-  height: 37px;
-  padding: 0 10px;
-  border: 1px solid #d8dae4;
-  border-radius: 7px;
-  font: 400 13px var(--font);
-}
-#task-composer :is(.input, .select):focus { border-color: #5b50db; box-shadow: 0 0 0 3px #5b50db1a; }
+.composer-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: end; gap: 12px; }
+#dlg-location.no-projects { grid-template-columns: minmax(0,1fr); }
+#task-composer :is(label, summary) { display: block; min-width: 0; font: 560 13px/1.45 var(--font); }
+#task-composer :is(p, label span, summary span, .composer-examples span) { font: 400 12px/1.5 var(--font); color: var(--text-secondary); }
+#task-composer fieldset > p { margin-top: -8px; }
+#task-composer :is(.input, .select) { display: block; margin-top: 5px; width: 100%; padding: 0 10px; }
 #task-composer :is(#dlg-eval, #dlg-target, #dlg-custom) { font: 12px var(--mono); }
-#task-composer summary { cursor: pointer; padding-block: 2px; }
+#task-composer #dlg-goal { height: 56px; min-height: 50px; resize: vertical; padding: 8px 10px; line-height: 1.45; }
+#dlg-path { display: flex; align-items: center; gap: 8px; height: 37px; text-align: left; font-size: 12px; color: var(--text-secondary); }
+#dlg-path code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#dlg-path span { flex: none; color: var(--accent); }
+#dlg-path:hover span { text-decoration: underline; }
+#task-composer summary { display: list-item; cursor: pointer; padding-block: 3px; color: var(--text-secondary); }
 #dlg-limits { float: right; }
-#task-composer details .composer-row { margin-top: 12px; }
-.composer-options { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--composer-line); }
-.composer-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-.composer-options input { margin: 0; width: 15px; height: 15px; accent-color: #5b50db; }
-#dlg-impact { margin: 0; }
-#task-composer .composer-risk { color: #9b4516; }
-#dlg-result {
-  background: #ebfaf3;
-  color: #12684a;
-  font: 500 13px/1.5 var(--font);
-  padding: 12px 14px;
-  margin-top: 16px;
-  border-radius: 8px;
-  white-space: pre-wrap;
+#task-composer details > :is(.composer-row, label) { margin-top: 10px; }
+.composer-examples { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 7px 0 5px; }
+.composer-examples button {
+  font-size: 12px;
+  line-height: 1.5;
+  border-radius: 6px;
+  padding: 3px 8px;
+  color: var(--accent);
+  background: #f2f1ff;
   overflow-wrap: anywhere;
 }
-#dlg-result[data-kind="error"] { color: #ab2639; background: #fff0f2; }
-#dlg-result[data-kind="warning"] { color: #894318; background: #fff5e2; }
-#dlg-result[data-kind="warning"]::first-line { font-weight: 650; }
+.composer-examples button:hover { background: #e8e5ff; }
+.composer-examples #dlg-example { font-family: var(--mono); font-size: 11.5px; }
+.composer-options { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 13px; border-top: 1px solid var(--border); }
+#task-composer .composer-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.composer-options input { margin: 0; width: 16px; height: 16px; accent-color: var(--accent); }
+#dlg-impact { width: 100%; }
+#task-composer .composer-risk { font-weight: 550; color: var(--red); }
+#dlg-result, #dlg-model-note {
+  background: var(--green-bg);
+  color: var(--green);
+  font: 500 13px/1.5 var(--font);
+  padding: 10px 12px;
+  border-radius: 8px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#dlg-result[data-kind="error"] { color: var(--red); background: var(--red-bg); margin-top: 14px; }
+#dlg-result[data-kind="warning"], #dlg-model-note { color: var(--amber); background: var(--amber-bg); }
+#dlg-model-note .text-btn { white-space: normal; overflow-wrap: anywhere; }
+#dlg-summary dl {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: baseline;
+  gap: 12px 18px;
+  padding: 18px 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+#dlg-summary dt { color: var(--text); font-weight: 600; }
+#task-composer .goal-reminder { margin-bottom: 10px; background: #f4f3ff; color: #5145a3; padding: 9px 12px; border-radius: 8px; }
+#dlg-summary dd { font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+#dlg-summary p + p { margin-top: 4px; }
 
 @media (max-width: 540px) {
-  #task-composer :is(header, footer, .composer-body) { padding: 14px 16px; }
-  #task-composer fieldset > .composer-row { grid-template-columns: minmax(0,1fr); }
+  #task-composer { width: calc(100vw - 12px); }
+  #task-composer form { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); }
+  #task-composer :is(header, footer, .composer-body) { padding: 10px 14px; }
   #task-composer :is(.input, .select, #dlg-eval, #dlg-target, #dlg-custom) { font-size: 16px; height: 42px; }
-  #task-composer footer button { min-height: 42px; }
+  #task-composer #dlg-goal { height: 64px; }
+  #task-composer fieldset { gap: 12px; }
+  #dlg-location { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  #dlg-path { height: auto; min-height: 26px; justify-content: space-between; }
+  .composer-examples button { min-height: 32px; }
+  .composer-options { gap: 8px 14px; }
+  #task-composer .composer-options label { min-height: 28px; }
+  #task-composer footer { gap: 6px; }
+  .composer-body { min-height: 0; }
+  #dlg-location .select { width: 100%; }
+  #task-composer footer button { font-size: 13px; min-width: 0; min-height: 42px; padding: 8px 10px; }
+  #task-composer footer [data-dismiss]:has(+ #dlg-back:not([hidden])) { display: none; }
+  #dlg-back { margin-right: auto; }
+  #dlg-summary dl { gap: 10px; }
+}
+@media (max-height: 480px) {
+  #task-composer :is(header, footer) { padding-block: 5px; }
+  #task-composer .composer-body { padding-block: 10px; }
 }
