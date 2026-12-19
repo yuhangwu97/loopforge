@@ -14,6 +14,7 @@ from pathlib import Path
 
 from loopforge.context import source_context
 from loopforge.models import ActionStep, LoopState, TargetSpec
+from loopforge.paths import child_env
 from loopforge.strategy.base import ActionPlan, ActionResult, BaseStrategy
 
 
@@ -40,6 +41,7 @@ async def check(state: LoopState, *, outputs: dict[str, str] | None = None) -> C
     proc = await asyncio.create_subprocess_shell(
         cfg.constraints.evaluation,
         cwd=path if path.is_dir() else path.parent,
+        env=child_env(),
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         start_new_session=os.name == "posix",

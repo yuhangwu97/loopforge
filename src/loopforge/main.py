@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from rich.console import Console
 
 from loopforge import __version__
+from loopforge.llm.settings import default_model
 
 app = typer.Typer(name="loopforge", help="AI-powered engineering loop engine")
 console = Console()
@@ -39,6 +40,18 @@ def doctor():
     typer.echo("Try loopforge demo without a model, API key or Docker.")
 
 
+@app.command("open")
+def open_dashboard(port: Annotated[int, typer.Option(min=1, max=65535)] = 8848):
+    """Open a running local dashboard as the owner with a single-use sign-in ticket."""
+    import webbrowser
+
+    from loopforge.access import issue_ticket
+
+    url = f"http://127.0.0.1:{port}/#login/{issue_ticket()}"
+    if not webbrowser.open(url):
+        raise typer.BadParameter("Could not open a browser. Sign in with your owner.key file.")
+
+
 @app.command()
 def serve(
     host: str = "127.0.0.1",
@@ -52,6 +65,7 @@ def serve(
     console.print(f"  API:  http://{host}:{port}")
     console.print(f"  Docs: http://{host}:{port}/docs")
     console.print(f"  Health: http://{host}:{port}/health")
+    console.print(f"  Local sign-in: loopforge open --port {port}")
 
     uvicorn.run(
         "loopforge.server:app",
@@ -84,7 +98,7 @@ def run(
     config = LoopConfig(
         name=f"{strategy}-{target.replace('/', '-')}",
         strategy=strategy,
-        llm_model=model or os.getenv("LOOPFORGE_MODEL", "claude-sonnet-5"),
+        llm_model=model or default_model(),
         target=TargetSpec(path=target),
         constraints=Constraints(
             max_rounds=max_rounds,
@@ -215,25 +229,13 @@ def bot(
     repo: str = typer.Option(..., help="GitHub repository: owner/repo"),
     port: int = typer.Option(8848, help="Port to listen on"),
 ):
-    """Start a GitHub bot server — listens for PR webhooks and auto-fixes code."""
+    """Serve a local PR event endpoint for a trusted, authenticated relay."""
     import uvicorn
 
-    console.print("[bold green]LoopForge GitHub Bot[/]")
-    console.print(f"  Repo: {repo}")
-    console.print(f"  Webhook URL: http://<host>:{port}/api/v1/webhook/github")
-    console.print()
-    console.print("Configure this URL in your GitHub repo settings:")
-    console.print("  Settings → Webhooks → Add webhook")
-    console.print(f"  Payload URL: http://<your-server>:{port}/api/v1/webhook/github")
-    console.print("  Content type: application/json")
-    console.print("  Events: Pull requests")
-
-    uvicorn.run(
-        "loopforge.server:app",
-        host="0.0.0.0",
-        port=port,
-        log_level="info",
-    )
+    console.print("The PR endpoint requires an authenticated owner relay, Docker and approval.")
+    console.print(f"Expected repository: {repo}", markup=False)
+    os.environ["LOOPFORGE_BOT_REPO"] = repo
+    uvicorn.run("loopforge.server:app", host="127.0.0.1", port=port, log_level="info")
 
 
 @app.command()

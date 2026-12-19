@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
@@ -12,8 +13,12 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
 from loopforge import __version__
-from loopforge.db import delete_loop, init_db, list_loops, load_loop, save_loop
+from loopforge.access import init_access, workspace_access
+from loopforge.access import router as auth
+from loopforge.db import delete_loop, init_db, list_loops, load_loop
 from loopforge.demo import DemoEngine
+from loopforge.executors import router as executors
+from loopforge.llm.settings import default_model
 from loopforge.models import (
     CreateLoopRequest,
     LoopState,
@@ -22,7 +27,11 @@ from loopforge.models import (
     ReviewDecision,
     StrategyInfo,
 )
+from loopforge.paths import check_workspace
+from loopforge.projects import init_projects
+from loopforge.projects import router as projects
 from loopforge.readiness import Environment, Preflight, environment, preflight
+from loopforge.recovery import router as recovery
 from loopforge.strategy.registry import list_strategies
 from loopforge.worker import get_worker
 from loopforge.workflow_api import router as workflows
@@ -30,7 +39,10 @@ from loopforge.workflow_api import router as workflows
 
 @asynccontextmanager
 async def lifespan(app):
+    init_access()
     init_db()
+    init_projects()
+    get_worker().recover_interrupted()
     try:
         yield
     finally:
@@ -40,11 +52,20 @@ async def lifespan(app):
 app = FastAPI(
     lifespan=lifespan,
     title="LoopForge",
+    docs_url="/api/v1/docs",
+    redoc_url="/api/v1/redoc",
+    openapi_url="/api/v1/openapi.json",
+    swagger_ui_oauth2_redirect_url="/api/v1/docs/oauth2-redirect",
     description="AI-powered engineering loop engine",
     version=__version__,
 )
 
 
+app.middleware("http")(workspace_access)
+app.include_router(auth)
+app.include_router(projects)
+app.include_router(executors)
+app.include_router(recovery)
 app.include_router(workflows)
 app.mount(
     "/assets",
@@ -98,8 +119,13 @@ def check_loop(req: CreateLoopRequest) -> Preflight:
 
 @app.post("/api/v1/loops", status_code=201)
 async def create_loop(req: CreateLoopRequest) -> dict:
+    if not req.config.target.path.strip():
+        raise HTTPException(422, "Choose a task target.")
+    try:
+        check_workspace(req.config.target.path)
+    except (ValueError, OSError, RuntimeError) as exc:
+        raise HTTPException(422, str(exc)) from exc
     state = LoopState(config=req.config)
-    save_loop(state)
 
     # Start running in background
     worker = get_worker()
@@ -111,7 +137,6 @@ async def create_loop(req: CreateLoopRequest) -> dict:
 @app.post("/api/v1/demo", status_code=201)
 async def demo() -> dict:
     engine = DemoEngine()
-    save_loop(engine.state)
     get_worker().run_in_process(engine)
     return {"id": engine.state.id}
 
@@ -156,6 +181,8 @@ async def get_loop(loop_id: str) -> LoopState:
 @app.post("/api/v1/loops/{loop_id}/pause")
 async def pause_loop(loop_id: str) -> dict:
     worker = get_worker()
+    if not worker.active(loop_id):
+        raise HTTPException(409, "This server does not control the requested run.")
     worker.pause_loop(loop_id)
     return {"status": "paused"}
 
@@ -163,6 +190,8 @@ async def pause_loop(loop_id: str) -> dict:
 @app.post("/api/v1/loops/{loop_id}/resume")
 async def resume_loop(loop_id: str) -> dict:
     worker = get_worker()
+    if not worker.active(loop_id):
+        raise HTTPException(409, "This server does not control the requested run.")
     worker.resume_loop(loop_id)
     return {"status": "resumed"}
 
@@ -170,6 +199,8 @@ async def resume_loop(loop_id: str) -> dict:
 @app.post("/api/v1/loops/{loop_id}/stop")
 async def stop_loop(loop_id: str) -> dict:
     worker = get_worker()
+    if not worker.active(loop_id):
+        raise HTTPException(409, "This server does not control the requested run.")
     worker.cancel_loop(loop_id)
     return {"status": "cancelled"}
 
@@ -227,26 +258,44 @@ async def github_webhook(request: dict):
         return {"status": "ignored", "event": event_type}
 
     repo_name = request.get("repository", {}).get("full_name", "unknown")
+    expected = os.getenv("LOOPFORGE_BOT_REPO")
+    if expected and repo_name != expected:
+        raise HTTPException(403, "Unexpected repository.")
     pr_number = pr.get("number", 0)
     branch = pr.get("head", {}).get("ref", "")
 
+    import re
+
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+", repo_name) or (
+        repo_name.split("/")[-1] in (".", "..") or type(pr_number) is not int or pr_number < 1
+    ):
+        raise HTTPException(422, "Invalid repository or pull request number.")
+    root = Path("/tmp/loopforge_pr").resolve()
+    target = (root / repo_name / str(pr_number)).resolve()
+    if not target.is_relative_to(root) or not target.is_dir():
+        raise HTTPException(422, "No local checkout for this pull request.")
+    try:
+        check_workspace(target)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     # Create a fix loop for this PR
     from loopforge.models import Constraints, LoopConfig, LoopState, TargetSpec
 
     config = LoopConfig(
         name=f"pr-{repo_name}-#{pr_number}",
         strategy="fix",
-        target=TargetSpec(path=f"/tmp/loopforge_pr/{repo_name}/{pr_number}", language="auto"),
+        target=TargetSpec(path=str(target), language="auto"),
         constraints=Constraints(
             max_rounds=5,
+            require_approval=True,
+            sandbox=True,
             evaluation="python3 -m pytest",
             threshold=0.9,
         ),
-        llm_model=os.getenv("LOOPFORGE_MODEL", "deepseek-chat"),
+        llm_model=default_model(),
     )
 
     state = LoopState(config=config)
-    save_loop(state)
 
     worker = get_worker()
     await worker.start_loop(state)

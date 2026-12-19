@@ -8,7 +8,7 @@
 
 LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
 
-**[安装与试跑](#免-key-试跑) · [创建网页任务](#在网页上创建任务) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
+**[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [连接项目](#连接-git-项目) · [配置执行器](#模型与执行器配置) · [创建任务](#在网页上创建任务) · [失败恢复](#从失败步骤重试) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
 
 ## 先选运行方式
 
@@ -18,12 +18,12 @@ LoopForge 把检查命令、代码修改、复查和审批串成可重复执行�
 | 看一次失败、审批和复查 | `loopforge demo` | 只修改临时示例，结束后清理 |
 | 对一个目录反复跑同一条测试命令 | [`loopforge run --review`](#运行自己的项目) | 每轮批准后直接写入，省略 `--review` 时自动写入 |
 | 在 Git 项目上编排多步检查和修复 | [`loopforge workflow`](#隔离工作流) | 在副本中运行，有差异才请求一次最终确认 |
-| 在浏览器里编辑、执行并查看记录 | [`loopforge serve`](#可视化工作流) | **New task** 默认逐轮审批并直接写入目标，**Workflows** 对应隔离工作流 |
+| 在浏览器里编辑、执行并查看记录 | [`loopforge serve`](#可视化工作流) | **New task** 默认逐轮审批后写入目标，**Workflows** 在隔离副本中运行 |
 | 让本地工具提交工作流、读取结果 | [REST API](#api) | 与对应的网页入口一致 |
 
 > 首次接入真实项目，建议使用 **Workflows**。检查命令可能在审批前执行。默认使用宿主机权限，仅运行可信的项目和 YAML。需要限制检查命令的文件访问和网络时，先配置 [Docker 检查沙箱](#docker-检查沙箱)。
 
-![LoopForge 工作台首页，可体验一次离线修复或使用自己的项目](docs/dashboard.png)
+![项目管理，查看已关联的 Git 目录、分支和提交，直接创建任务或工作流](docs/projects.png)
 
 ## 免 Key 试跑
 
@@ -44,19 +44,52 @@ loopforge demo
 2. 查看差异，确认 `return a - b` 将改为 `return a + b`。输入 `y` 并回车批准。直接回车会拒绝修改，任务以 `cancelled` 结束。
 3. 批准后应看到 `2 + 3 = 5` 和 `done · best 1.00 · 0 tokens`。临时目录会被清理，运行记录仍可查看。
 
-要在网页体验同一流程，运行 `loopforge serve`，打开 [Dashboard](http://127.0.0.1:8848)，点击 **Try demo**。进入任务后核对初检结果和补丁，点击 **Apply & check** 查看复查结果，或点击 **Reject & stop** 拒绝。
-
-![离线演示的审批页，左边是初检结果和差异，右边是运行环境与目标](docs/review.png)
+演示无需模型 API Key。使用网页时先[登录工作空间](#首次登录与成员权限)。以 Owner 身份进入 [Tasks](http://127.0.0.1:8848/#tasks)，点 **Try demo**，核对初检结果和补丁后，点 **Apply & check** 复查，或点 **Reject & stop** 拒绝。
 
 > 后续命令默认从 LoopForge 仓库根目录执行。新开终端时重新激活虚拟环境。`examples/` 下的路径相对于启动目录，`--target` 指向要检查的项目，检查命令在目标目录或其副本内执行。
 
+## 首次登录与成员权限
+
+**macOS 快捷入口**　在项目根目录的 `.venv` 安装完成后，双击 [LoopForge.command](LoopForge.command) 即可启动并登录。若本机默认端口已有 LoopForge 在运行，将直接打开工作台。请仅在自己的电脑上使用此入口。
+
+在项目根目录激活虚拟环境后，运行 `loopforge serve`。保持服务运行，在同一台机器的另一个终端进入相同目录，激活同一环境并执行 `loopforge open`。浏览器会使用 60 秒内有效的一次性票据以 Owner 身份登录。自定义端口时两个命令使用相同的 `--port`，并确保 `LOOPFORGE_DB` 和 `LOOPFORGE_HOME` 一致。
+
+也可以打开 [登录页](http://127.0.0.1:8848)，点 **Choose a key file**，选择首次启动时生成的 `~/.config/loopforge/owner.key`。成员使用自己的 `.key` 文件。浏览器会话有效期 12 小时。不要共享 Owner 文件或一次性链接。
+
+| 角色 | 可执行的操作 |
+|---|---|
+| Owner | 管理项目、执行器与成员，发起单任务或工作流，运行可信宿主机命令，审批、控制和重试任务 |
+| Operator | 在已登记且可用的项目根目录运行 Docker 工作流，仅限 Check，最多 20 步，每步超时最多 300 秒。禁止宿主机命令、额外文件、模型、返工、重试及写回 |
+| Viewer | 查看项目和运行结果，可导入、校验工作流，不能发起运行、修改服务配置或审批 |
+
+所有成员都能读取整个工作空间的任务、差异、日志与产物。Owner 在 [Access](http://127.0.0.1:8848/#access) 填写成员名、选择角色并点 **Issue key**，私下交付本次下载的文件。密钥只发放一次。文件丢失时点 **Revoke** 撤销后重新发放。撤销会结束该成员的会话，已启动的任务仍会继续。
+
+> 权限控制适用于 HTTP 服务及通过它执行的 MCP 工具。能直接运行本地 CLI 或读写项目和数据库的系统账号仍有本机权限。保持本机监听，只向可信成员开放含源码的工作空间。
+
+## 连接 Git 项目
+
+Owner 在 [Projects](http://127.0.0.1:8848/#projects) 点 **Add project**，可选两种来源。
+
+- **Local folder**　填写服务所在机器上的 Git 根目录绝对路径，需包含独立的 `.git` 目录和至少一次提交。关联后沿用原目录，已有改动保留。
+- **GitHub**　填写公开仓库地址，例如 `https://github.com/yuhangwu97/loopforge`。服务在专用目录新建默认分支的浅克隆，不使用凭据、不自动同步。下载和签出各限 160 MiB，最多 20,000 个文件，不接受符号链接和子模块。修改的是本地副本，不会自动推送。
+
+项目卡片显示路径、当前分支、提交和工作区状态。点 **Workflow** 或 **New task** 带入路径。**Rename** 只改显示名，**Disconnect** 只解除关联，保留磁盘文件与历史任务。路径丢失、仓库被替换或无法读取时，先检查目录和 Git 权限，必要时解除后重新关联。
+
+## 模型与执行器配置
+
+Owner 在 [Executors](http://127.0.0.1:8848/#executors) 选择已登录的 Codex 或 Claude Code，或为 Anthropic、OpenAI、DeepSeek 点 **Add key**。点 **Add model** 可添加具体的模型 ID。**Set default** 用于未指定模型的新任务和工作流步骤。显式指定的模型和角色配置继续生效。**Use environment default** 恢复环境默认值。
+
+网页保存的密钥优先于同名环境变量。**Clear** 只移除已保存的密钥，若环境变量仍有效则继续使用。密钥以明文保存在私有目录的 `executors.json`，设置接口只返回来源和配置状态。保护该文件及备份。检测结果仅表明命令可见或密钥已配置。登录、模型权限和额度需另行确认。
+
 ## 在网页上创建任务
 
-1. 运行 `loopforge doctor`，或打开 [Environment](http://127.0.0.1:8848/#environment) 查看默认模型、本地命令与 API Key 配置状态。只检查当前进程能看到的配置，不验证 CLI 登录、模型调用权限、Docker 镜像或其他机器的 Worker。修改启动环境后请重启服务。
-2. 从 [Tasks](http://127.0.0.1:8848/#tasks) 点击 **New task**，或在 [Strategies](http://127.0.0.1:8848/#strategies) 选择策略。填写服务所在机器能访问的路径、执行器和可信检查命令。想先熟悉流程，可以选 `fix`，在安装了 Python 的环境中用 `python --version` 检查，首次检查通过就不会请求模型。
+1. 运行 `loopforge doctor` 查看本机命令和模型配置，或以 Owner 身份打开 [Environment](http://127.0.0.1:8848/#environment) 查看服务进程的配置。环境检查不验证 Docker 镜像及异机 Worker。
+2. 从 [Tasks](http://127.0.0.1:8848/#tasks) 点击 **New task**，或在 [Strategies](http://127.0.0.1:8848/#strategies) 选择策略。选择已关联项目，或填写服务所在机器能访问的路径，再选执行器并填写可信检查命令。想先熟悉流程，可以选 `fix`，在安装了 Python 的环境中用 `python --version` 检查，首次检查通过就不会请求模型。
 3. 点击 **Check setup**，查看路径、策略、模型配置和 Docker CLI 的检查结果。预检不执行命令、不创建任务。更改字段后需再次预检。缺少模型时，`fix` 只能在初检通过时完成，初检失败后仍需模型生成修复。
 4. 点击 **Start task** 才会创建任务。网页默认勾选 **Review each diff before writing**。检查命令在审批前就会执行，批准后补丁直接写入原文件。取消勾选将自动写入。要先在副本中跑完整流程，再一次性批准写回，请用 [Workflows](#可视化工作流)。
 5. 在任务列表按 `/` 搜索名称、ID 或最近动作，可叠加策略和状态筛选。点 **Needs review** 查看待审批任务。可在当前服务审批的行显示 **Review diff**，终端发起的审批请回原终端处理。任务详情链接可收藏，重新加载后仍能按 ID 找到记录。
+
+![Codex 修复的审批页，核对检查结果和建议改动后再决定是否写入](docs/codex-review.png)
 
 ## 示例索引
 
@@ -176,7 +209,7 @@ loopforge run --strategy fix --target "$PROJECT" \
 | `--strategy` | 必填。用 `loopforge strategies` 查看已发现的策略 |
 | `--target` | 必填。目录允许修改目录内的文件，传入已有文件时只允许修改该文件。创建新文件时传目录 |
 | `--eval` 或 `--eval-cmd` | 默认 `pytest`。宿主机检查的工作目录是目标目录或目标文件的父目录 |
-| `--model` | 覆盖 `LOOPFORGE_MODEL`。可以选 CLI 或模型 API |
+| `--model` | 覆盖已保存的默认模型和 `LOOPFORGE_MODEL`。可以选 CLI 或模型 API |
 | `--max-rounds` | 单任务默认 10 轮，工作流 Agent 步骤默认 5 轮 |
 | `--threshold` | 默认 `0.9`，范围 0 到 1。内置策略还要求检查退出码为 0 |
 | `--review` | 每次写入前展示初检结果和差异。拒绝会终止当前修改，已经保留的轮次仍然有效 |
@@ -204,7 +237,7 @@ loopforge run --strategy fix --target "$PROJECT" \
 
 ## 可视化工作流
 
-运行 `loopforge serve --host 127.0.0.1 --port 8848`，打开 [Workflows](http://127.0.0.1:8848/#workflows)。服务没有登录鉴权，建议保持本机监听。浏览器提交的仓库路径必须能被**运行服务的机器**访问。
+[登录工作空间](#首次登录与成员权限)后打开 [Workflows](http://127.0.0.1:8848/#workflows)。选择已关联的项目，或由 Owner 输入服务所在机器可访问的 Git 根目录。Operator 只能使用已登记项目和 Docker 检查。
 
 ### DAG 画布
 
@@ -275,7 +308,7 @@ steps:
 2. 选中左侧步骤，在右侧修改命令。Local checks 模板执行 Python 编译和 pytest。新文件尚未纳入 Git 时，展开 **Include untracked files**，每行填一个仓库相对路径。
 3. 选 **Host shell** 或 **Docker sandbox**，设置每条命令的超时。点 **Validate** 校验，再点 **Run workflow**。页面会跳转到 **Tasks** 并打开任务详情。
 4. 展开各轮的 **Check details** 查看退出码和输出。纯检查成功会显示 **No changes needed**。有补丁时核对最终差异和评审理由，点 **Apply to project** 写回或 **Reject & stop** 放弃。
-5. 失败时用 **Retry failed step** 重试原配置。改命令、模型或目标文件后，点 **Open in editor** 修改配置并发起新任务。执行中可点 **Stop workflow**。
+5. 失败或中断时按[恢复说明](#从失败步骤重试)核对原配置。改命令、模型或目标文件后，点 **Open in editor** 修改配置并发起新任务。执行中可点 **Stop workflow**。
 
 ### 编辑和分享
 
@@ -293,19 +326,19 @@ steps:
 codex login status
 claude auth status
 
-# 已启动 Dashboard 时，查看服务进程能否发现两个 CLI
-curl --noproxy 127.0.0.1 -fsS http://127.0.0.1:8848/api/v1/workflows/runners
+# 查看当前终端能发现的工具
+loopforge doctor
 ```
 
-接口返回形如 `{"codex":true,"claude-code":true}`。这只表示找到了可执行文件。服务账号、登录状态和可用额度仍需通过实际调用确认。
+服务进程的发现结果见 [Environment](http://127.0.0.1:8848/#environment)，也可按 [API 鉴权示例](#api) 读取 `GET /api/v1/workflows/runners`。接口中的 `true` 只表示找到了可执行文件。
 
 | 网页 Executor | YAML 中的 `model` 或 `review_model` | LoopForge 的调用方式 |
 |---|---|---|
 | Codex CLI | `codex` 或 `codex:模型名` | `codex exec`，只读沙箱，解析 JSONL 中的最终消息 |
 | Claude Code CLI | `claude-code` 或 `claude-code:sonnet` | `claude --print`，关闭内置工具及额外 MCP 服务，解析 JSON |
-| Model API | 例如 `deepseek-chat`、`gpt-4o` | 使用对应 API 客户端和环境变量 |
+| Model API | 例如 `deepseek-chat`、`gpt-4o` | 使用对应 API 客户端和已保存或从环境读取的密钥 |
 
-在网页选择 CLI 时，**Model** 留空就使用该工具的默认模型。要指定模型，只填冒号后面的名称。
+在工作流编辑器选择 CLI 时，**Model** 留空就使用该工具的默认模型。要指定模型，只填冒号后面的名称。
 
 ```bash
 # 只用 Claude Code，逐轮确认修改
@@ -322,7 +355,7 @@ CLI 在空临时目录中启动，通过标准输入接收提示、源码片段�
 
 ### 使用模型 API 和环境变量
 
-LoopForge CLI 从**启动目录**读取 `.env`，已有环境变量优先。下面的配置适用于 [repair.yaml](examples/repair.yaml)，其中 DeepSeek 负责修复，OpenAI 负责评审。请替换占位值并将实际凭据留在 Git 之外。
+LoopForge CLI 从**启动目录**读取 `.env`。已有进程环境变量优先于 `.env`，在 [Executors](#模型与执行器配置) 中保存的默认模型和密钥优先于两者。下面的配置适用于 [repair.yaml](examples/repair.yaml)，其中 DeepSeek 负责修复，OpenAI 负责评审。请替换占位值并将实际凭据留在 Git 之外。
 
 ```dotenv
 LOOPFORGE_MODEL=deepseek-chat
@@ -332,17 +365,20 @@ OPENAI_API_KEY=replace-with-your-key
 
 | 设置 | 默认值或用途 |
 |---|---|
-| `LOOPFORGE_MODEL` | 单任务未传 `--model` 或 YAML 的 Agent 未写 `model` 时使用。代码默认值为 `claude-sonnet-5`，建议显式选择账号可用的模型 |
+| `LOOPFORGE_MODEL` | 无已保存默认值时使用的环境默认模型。未设置时为 `claude-sonnet-5` |
 | `ANTHROPIC_API_KEY` | `claude`、`anthropic` 前缀的 API 模型。`claude-code` 单独走 CLI |
 | `OPENAI_API_KEY` | `gpt`、`o1`、`o3`、`openai` 前缀的 API 模型 |
 | `DEEPSEEK_API_KEY` | `deepseek` 前缀的 API 模型 |
 | `LOOPFORGE_CODEX_BIN` / `LOOPFORGE_CLAUDE_BIN` | 指定 CLI 可执行文件。未指定时先找当前 Python 环境的 `bin` 目录，再找 `PATH` |
 | `LOOPFORGE_CLI_TIMEOUT` | 单次 CLI 推理超时，默认 300 秒，独立于 YAML 命令超时 |
-| `LOOPFORGE_DB` | SQLite 文件，默认是启动目录的 `loopforge.db`。跨目录使用时建议设置绝对路径 |
+| `LOOPFORGE_HOME` | 私有配置目录，默认 `~/.config/loopforge`，在项目外使用独立绝对路径。POSIX 下目录权限 0700，Owner 密钥与执行器文件权限 0600 |
+| `LOOPFORGE_PROJECTS_DIR` | GitHub 浅克隆的专用目录，默认 `~/.local/share/loopforge/projects`，不要与私有配置目录重叠 |
+| `LOOPFORGE_ACCESS_KEY_FILE` | MCP 必填。值为当前工作空间访问密钥文件的路径 |
+| `LOOPFORGE_DB` | SQLite 文件，默认是启动目录的 `loopforge.db`。工作空间的成员和会话按数据库绝对路径区分，跨目录使用时建议设置绝对路径 |
 | `LOOPFORGE_SANDBOX_IMAGE` | 本地检查镜像，默认 `loopforge-sandbox:local` |
 | `LOOPFORGE_REDIS_URL` | 普通后台任务的 Redis 地址，默认 `redis://localhost:6379/0` |
 
-修改配置后重新启动相关的服务和 worker。模型可能使用订阅额度或产生费用。务必确认源码、错误输出和差异允许发送给选定的模型服务。
+修改环境变量后重新启动相关的服务和 worker。模型可能使用订阅额度或产生费用。务必确认源码、错误输出和差异允许发送给选定的模型服务。
 
 ## 隔离工作流
 
@@ -516,7 +552,16 @@ loopforge workflow examples/parallel.yaml --target "$PROJECT"
 
 ### 从失败步骤重试
 
-失败时先看终端中的 `Retry this step with --resume …` 或任务详情里的 **Errors**。如果只是模型服务临时不可用、依赖环境未准备好等外部原因，处理完成后可以重用上一次通过的顶层步骤。
+先查看 **Errors**，确认先前的命令已停止，核对已经产生的文件改动和外部副作用。Owner 可在失败或中断的任务详情选择以下操作，再点 **Confirm retry**。重试会创建新记录，原记录通过 **Open retry** 链接到后续任务。原记录已有重试时，重复确认会返回同一后续任务。
+
+| 操作 | 执行范围 |
+|---|---|
+| **Retry task** | 五种内置单任务策略用原配置预检，按当前文件从第 1 轮开始。已写入的改动保留，新编辑强制逐轮审批。缺少可靠绝对路径时重新建任务 |
+| **Restart demo** | 重新创建临时示例并再次请求审批 |
+| **Retry failed step** / **Resume workflow** | 重新核对仓库和配置，复用已完成的顶层步骤或 DAG 节点，重跑未完成部分 |
+| **Restore review** | 工作流全部步骤已通过，最终审批中断且原补丁完整、尚未发布时，重新核验并发起新审批，不重复执行检查 |
+
+终端中的工作流可沿用失败时提示的 `--resume`。
 
 ```bash
 RUN_ID="替换为失败任务的 ID"
@@ -526,7 +571,7 @@ loopforge workflow examples/parallel-repair.yaml --target "$PROJECT" --resume "$
 - 使用原来的 YAML、数据库、项目路径和参数。若原来使用 `--include` 或 `--sandbox`，重试时也要保持一致。
 - 续跑会创建一个新任务，重放已完成的顶层步骤补丁，从失败的顶层步骤开头执行。分支会重新判断，并行组会整组重跑，组内已成功的模型调用也可能再次计费。
 - 例如并行组已经通过，最后的独立评审因连接超时失败，续跑只需重做评审。若失败发生在并行组的 `verify`，整个并行组都要重跑。
-- 工作流、模型、Git HEAD、输入文件内容或权限变化时，去掉 `--resume` 重新运行。未记录的进程崩溃、人工取消和写回冲突不能从失败步骤续跑。
+- 工作流、模型、Git HEAD、输入文件内容或权限、沙箱镜像配置变化时，重新创建工作流。人工取消、明确拒绝、无有效检查点或写回冲突不能直接续跑。
 
 ### 工作区边界
 
@@ -574,7 +619,7 @@ loopforge serve --host 127.0.0.1 --port 8848
 - SQLite 持久化任务、每轮差异、检查输出片段、token 和失败续跑需要的补丁。内置检查结果通常只保留前 5,000 个字符。数据库可能含有源码和命令输出，请妥善保管。
 - 默认本机使用 asyncio。服务检测到可用 Redis 时，普通免审批后台任务会派发给 Celery。此时还需另开终端启动 `loopforge worker --concurrency 2`，并确保服务与 worker 访问同一个数据库、项目目录和运行环境。
 - 网页工作流、演示和需要审批的任务在 API 进程中运行。工作流的 `concurrency` 控制组内并发，与 Celery worker 的并发数相互独立。
-- 已落盘的历史记录可在重启后查看，正在运行的进程和等待中的审批不会自动恢复。使用同一个服务进程处理任务和审批。
+- 重启后可查看历史记录。POSIX 系统启动服务时会识别本机原服务进程已退出的未完成网页任务，标为 **Interrupted**（`status=failed`、`interrupted=true`）。不自动执行命令或批准补丁。按[恢复说明](#从失败步骤重试)确认后再继续。仅凭状态不会判定 CLI 或 Celery 任务中断。
 
 ## MCP Server
 
@@ -584,11 +629,12 @@ loopforge serve --host 127.0.0.1 --port 8848
 
 1. 安装或更新本项目 `python -m pip install -e .`，然后运行 `loopforge serve --host 127.0.0.1 --port 8848`。API 进程负责执行任务和人工审批，MCP 进程由客户端通过 stdio 启动。
 2. 在另一个终端激活同一虚拟环境。从 LoopForge 仓库根目录准备一个只含可信 YAML 的目录。以下示例仅加载无需模型的 Docker 检查，需先[构建沙箱镜像](#docker-检查沙箱)。
-3. 将 `PROJECT` 替换为目标 Git 仓库的绝对路径。目录里的命令将由 API 进程执行，建议将目录放在目标仓库之外，避免助手在修改源码时改动工具配置。
+3. 在 [Access](#首次登录与成员权限) 为下例签发 Operator 密钥，并在 [Projects](#连接-git-项目) 登记目标仓库。**必须在 MCP 进程显式设置 `LOOPFORGE_ACCESS_KEY_FILE`**，指向保存在项目外的私有密钥文件。浏览器登录不会授权 MCP。将下例的仓库和密钥文件路径换成本机的实际绝对路径。
 
 ```bash
 PROJECT="/path/to/my-project"
 CATALOG="$HOME/.config/loopforge/checks"
+export LOOPFORGE_ACCESS_KEY_FILE="/absolute/path/operator.key"
 mkdir -p "$CATALOG"
 cp -n examples/artifacts.yaml "$CATALOG/"
 command -v loopforge
@@ -598,18 +644,19 @@ loopforge mcp --help
 **Codex CLI** 可以使用以下命令注册。已有同名配置时先用 `codex mcp get loopforge` 核对。重新打开客户端后即可发现工具。
 
 ```bash
-codex mcp add loopforge -- "$(command -v loopforge)" mcp \
+codex mcp add loopforge -- env LOOPFORGE_ACCESS_KEY_FILE="$LOOPFORGE_ACCESS_KEY_FILE" "$(command -v loopforge)" mcp \
   --target "$PROJECT" --workflows "$CATALOG" --port 8848 --sandbox
 codex mcp get loopforge
 ```
 
-**Claude Code** 可使用下方 MCP 配置。将三个绝对路径替换为本机值并保存到 `loopforge-mcp.json`，通过 `claude --mcp-config /absolute/path/loopforge-mcp.json` 加载。
+**Claude Code** 可使用下方 MCP 配置。将各绝对路径替换为本机值并保存到 `loopforge-mcp.json`，通过 `claude --mcp-config /absolute/path/loopforge-mcp.json` 加载。
 
 ```json
 {
   "mcpServers": {
     "loopforge": {
       "command": "/absolute/path/loopforge/.venv/bin/loopforge",
+      "env": {"LOOPFORGE_ACCESS_KEY_FILE": "/absolute/path/operator.key"},
       "args": [
         "mcp", "--target", "/absolute/path/my-project",
         "--workflows", "/absolute/path/trusted-workflows",
@@ -624,7 +671,7 @@ codex mcp get loopforge
 
 > 用 LoopForge 列出可用工作流，运行一次 artifacts.yaml，查询任务直到结束，再读取 runtime.txt，告诉我任务 ID 和 Python 版本。
 
-预期能在 Dashboard 看到同一任务，状态为 `done`，报告显示容器中的 Python 版本。若需要运行多 Agent 工作流，将已核对的 `team.yaml` 复制到目录，重启 MCP 客户端以加载新目录快照。
+预期能在 Dashboard 看到同一任务，状态为 `done`，报告显示容器中的 Python 版本。MCP 工具同时受密钥角色和目录范围限制。多 Agent、重试或取消需要 Owner 权限。仅在完全信任客户端和工具目录时授予此权限。更新 YAML 后重启 MCP 客户端以加载新快照。
 
 ### 工具和读取范围
 
@@ -643,32 +690,42 @@ codex mcp get loopforge
 
 **权限边界**　MCP 连接固定的 `127.0.0.1` 端口，只接受已加载的工作流名称。工具不能传入任意命令、替换项目根目录、增加未跟踪文件或批准写回。读取和控制以项目路径、工作流配置及服务端执行标记为范围，同配置的网页任务也在这个范围内。`--sandbox` 强制目录里的检查使用 Docker，模型调用仍在服务所在机器发起，可能消耗额度。
 
-状态为 `awaiting_approval` 时，打开 [Dashboard](http://127.0.0.1:8848/#tasks) 核对差异并由人处理。这个边界适用于 MCP 工具本身。LoopForge HTTP 服务没有登录鉴权，请只在可信本机使用，尤其要留意另有 Shell 或 HTTP 权限的客户端。
+状态为 `awaiting_approval` 时，由 Owner 登录 [Dashboard](http://127.0.0.1:8848/#tasks) 核对差异并处理。能直接读取访问密钥的客户端还可按该角色调用 HTTP 接口，请按最小权限分配。
 
 ## API
 
+网页使用同源的 HttpOnly 会话。脚本从私有 `.key` 文件读取凭据，在请求头传入 `Authorization: Bearer <访问密钥>`。不要把密钥正文写入 URL、命令行参数、代码或日志。未登录或密钥失效返回 401，权限不足或来源不匹配返回 403。浏览器可在登录后打开 [交互式文档](http://127.0.0.1:8848/docs)。
+
 ### 从 YAML 创建工作流并查看结果
 
-先启动 `loopforge serve`。在另一个终端进入 LoopForge 仓库根目录，激活已安装 `.[dev]` 的虚拟环境，再执行下例。该示例使用项目自带依赖 httpx，无需模型。客户端和服务在同一台机器上，共用同一个仓库路径。
+先启动 `loopforge serve`。下例以 Owner 身份在本机运行 [dag.yaml](examples/dag.yaml)，只检查语法、统计文件并汇总报告。请先核对命令。在另一个终端进入仓库根目录，激活相同虚拟环境。若使用自定义 `LOOPFORGE_HOME`，请在两个终端中保持一致。
 
 ```bash
 python - <<'PY'
+import os
 import time
 from pathlib import Path
 import httpx
 
-with httpx.Client(base_url="http://127.0.0.1:8848/api/v1/", timeout=30, trust_env=False) as client:
+home = Path(os.getenv("LOOPFORGE_HOME") or "~/.config/loopforge").expanduser()
+key = (home / "owner.key").read_text().strip()
+with httpx.Client(
+    base_url="http://127.0.0.1:8848/api/v1/",
+    headers={"Authorization": "Bearer " + key},
+    timeout=30,
+    trust_env=False,
+) as client:
     def post(path, data):
         return client.post(path, json=data).raise_for_status().json()
 
-    source = Path("examples/check.yaml").read_text(encoding="utf-8")
+    source = Path("examples/dag.yaml").read_text(encoding="utf-8")
     workflow = post("workflows/import", {"yaml_text": source})
     run = post("workflows/run", {"workflow": workflow, "target": str(Path.cwd())})
     print("Run ID", run["id"])
     for _ in range(300):
         task = client.get("loops/" + run["id"]).raise_for_status().json()
         if task["status"] in {"done", "failed", "cancelled", "awaiting_approval"}:
-            print(task["status"], task["config"]["metadata"]["completed"], task["errors"])
+            print(task["status"], task["config"]["metadata"]["completed"])
             break
         time.sleep(1)
     else:
@@ -676,11 +733,11 @@ with httpx.Client(base_url="http://127.0.0.1:8848/api/v1/", timeout=30, trust_en
 PY
 ```
 
-预期最后一行是 `done 2 []`，表示两个顶层步骤全部完成且没有错误。HTTP 201 只表示任务已创建。查询详情时，`config.metadata.current_step` 表示当前或最后执行的步骤，`completed` 是已通过的顶层步骤数，`published` 表示补丁是否已写回。纯检查任务成功时 `published` 仍为 `false`。DAG 可能同时有多个节点执行，查看 `config.metadata.nodes` 可按名称获取每个节点的状态。
+预期最后一行是 `done 4`，表示四个节点全部通过。HTTP 201 只表示任务已创建。查询详情时，`config.metadata.current_step` 表示当前或最后执行的步骤，`completed` 是已通过的顶层步骤数，`published` 表示补丁是否已写回。纯检查任务成功时 `published` 仍为 `false`。DAG 可能同时有多个节点执行，查看 `config.metadata.nodes` 可按名称获取每个节点的状态。
 
 ### 创建单任务
 
-向 `POST /api/v1/loops` 传入以下结构。换成实际项目的绝对路径，并确保服务进程能使用选定的 CLI。此例会在每轮实际写入前等待审批。
+沿用上例的 Owner 鉴权，向 `POST /api/v1/loops` 传入以下结构。换成实际项目的绝对路径，并确保服务进程能使用选定的 CLI。此例会在每轮实际写入前等待审批。
 
 ```json
 {
@@ -703,7 +760,7 @@ PY
 
 ### 审批接口
 
-当任务处于 `awaiting_approval` 时，读取 `GET /api/v1/loops/{id}` 返回的 `pending_review`。核对 `goal`、`diff` 和检查结果。单任务确认本轮修改，工作流确认整份最终补丁。
+Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=true` 的记录，读取 `GET /api/v1/loops/{id}` 返回的 `pending_review`，核对 `goal`、`diff` 和检查结果。单任务确认本轮修改，工作流确认整份最终补丁。
 
 **URL 中使用任务 ID，请求体中使用本次审批 ID**。向 `POST /api/v1/loops/{id}/review` 发送以下 JSON，将占位值替换为最新的 `pending_review.id`。
 
@@ -717,7 +774,18 @@ PY
 
 | Method | Path | 说明 |
 |--------|------|------|
-| `GET` | `/`、`/health`、`/docs` | Dashboard、健康检查、交互式文档 |
+| `GET` | `/`、`/health` | 登录页、健康检查，允许匿名访问 |
+| `GET` | `/docs`、`/openapi.json` | 跳转至 `/api/v1/` 下的受保护文档和接口描述 |
+| `POST` | `/api/v1/auth/login`、`/api/v1/auth/logout` | 同源网页登录和退出。登录时提交 `key`，支持密钥或一次性票据 |
+| `GET` | `/api/v1/auth/me` | 当前成员与角色 |
+| `GET` / `POST` | `/api/v1/auth/members` | Owner 列出成员或提交 `name`、`role` 发放成员密钥 |
+| `DELETE` | `/api/v1/auth/members/{id}` | 撤销成员密钥与会话 |
+| `GET` / `POST` | `/api/v1/projects` | 查看项目，`?brief=true` 跳过状态扫描。新增传 `path` 或 `url`，可附 `name` |
+| `PATCH` / `DELETE` | `/api/v1/projects/{id}` | 提交 `name` 改名或断开关联 |
+| `GET` | `/api/v1/executors` | 执行器、默认模型与密钥来源 |
+| `POST` / `DELETE` | `/api/v1/executors/models` | 添加模型传 JSON 字段 `id`，移除时用查询参数 `id` |
+| `PUT` / `DELETE` | `/api/v1/executors/default` | 提交 `id` 设为默认，或恢复环境默认值 |
+| `PUT` / `DELETE` | `/api/v1/executors/keys/{provider}` | 提交 `key` 保存或移除本地模型密钥，支持 `anthropic`、`deepseek`、`openai` |
 | `GET` | `/api/v1/environment` | 版本、默认模型、Git 和 Docker CLI 可见性、`runners` 与 `api_keys` 布尔状态，不返回密钥 |
 | `POST` | `/api/v1/loops/preflight` | 请求体同创建任务。返回 `errors`、`warnings` 字符串数组，结构校验失败返回 422。直接调用创建接口不会自动执行预检 |
 | `GET` | `/api/v1/workflows/runners` | 检查是否找到两个 CLI |
@@ -730,19 +798,22 @@ PY
 | `GET` | `/api/v1/loops` | 任务列表，可传 `?status=failed` 过滤。`review_available` 表示当前服务持有等待审批的补丁 |
 | `GET` | `/api/v1/loops/{id}` | 任务详情（含每轮记录） |
 | `POST` | `/api/v1/loops/{id}/pause` | 请求在下一轮或下一顶层步骤前暂停 |
-| `POST` | `/api/v1/loops/{id}/resume` | 恢复暂停的任务，失败续跑请用工作流的 `resume` 字段 |
+| `POST` | `/api/v1/loops/{id}/resume` | 继续当前服务已暂停的任务 |
+| `POST` | `/api/v1/loops/{id}/retry` | Owner 核对后传 `{"confirm":true}`，返回后续任务 `id` 与是否复用 `reused`。详情含 `retry_of`、`retried_as` 关联 |
 | `POST` | `/api/v1/loops/{id}/stop` | 停止 |
 | `DELETE` | `/api/v1/loops/{id}` | 删除 |
-| `GET` | `/api/v1/loops/{id}/events` | 当前服务进程的 SSE 事件流 |
+| `GET` | `/api/v1/loops/{id}/events` | Owner 订阅当前服务进程的 SSE 事件流 |
+| `POST` | `/api/v1/webhook/github` | 仅供可信、已鉴权的调用方触发已在本地准备好目录的 PR 任务 |
 | `GET` | `/api/v1/strategies` | 可用策略列表 |
 
-暂停、恢复和停止面向本服务进程管理的任务。控制请求返回后再次查看任务状态。对历史任务、CLI 任务或其他进程中的任务，接口回执不能证明执行已经中止。运行中的工作流建议轮询任务详情获取进度。
+暂停、恢复和停止面向本服务进程管理的任务。控制请求返回后再次查看任务状态。当前进程未管理该任务时返回 409。运行中的工作流建议轮询任务详情获取进度。
 
 ## 常见问题
 
 | 现象 | 先检查什么 | 处理方式 |
 |---|---|---|
-| MCP 连不上服务或找不到工作流 | 检查 `--port`、绝对路径、YAML 语法和 API 启动状态 | `loopforge serve` 需保持运行。工具按文件名调用，更新目录后重启 MCP 进程 |
+| 网页或接口返回 401、403 | 核对角色、密钥文件、票据有效期、工作空间和请求来源 | 在服务目录执行 `loopforge open` 重新登录。Operator 需选已登记项目与纯 Docker Check 工作流 |
+| MCP 连不上服务或找不到工作流 | 检查 MCP 进程的 `LOOPFORGE_ACCESS_KEY_FILE`、`--port`、项目路径、YAML 语法和服务状态 | `loopforge serve` 需保持运行。工具按文件名调用，更新目录后重启 MCP 进程 |
 | `Missing input artifact` | 检查上游步骤的输出名和实际执行的分支 | 用 `loopforge artifacts` 核对已完成产物，确保消费步骤在产生步骤之后 |
 | `loopforge: command not found` | 当前终端是否激活了安装时的虚拟环境 | 在仓库根目录执行 `source .venv/bin/activate`，再运行 `loopforge --help` |
 | `Use the Git repository root` 或无法读取 HEAD | `git rev-parse --show-toplevel` 和 `git log -1` | 传仓库根目录，确保已有提交。非 Git 目录可使用单任务 |
@@ -756,7 +827,7 @@ PY
 | CLI 显示 detected，但模型调用失败 | 运行服务的账号、实际二进制和登录状态 | 在相同环境执行登录状态检查，必要时设置对应的 `_BIN` 变量并重启服务 |
 | 看不到终端任务或任务长时间停在 `idle` | CLI、服务和 worker 的 `LOOPFORGE_DB` 是否指向同一文件，Redis 是否可达 | 统一数据库绝对路径。启用了 Redis 的普通后台任务还需启动 Celery worker |
 | 访问本地 API 返回 502 | 用 `curl --noproxy 127.0.0.1 http://127.0.0.1:8848/health` 检查直连 | 若直连成功，检查客户端代理配置。上面的 httpx 示例用 `trust_env=False` 直连本机 |
-| 审批返回 409 | 任务是否仍在等待、是否混用了两个 ID | 重新获取最新 `pending_review`。服务重启后重新发起任务 |
+| 审批返回 409 | 任务是否仍在等待、是否混用了两个 ID | 重新获取最新 `pending_review`。服务中断后查看[恢复操作](#从失败步骤重试)，旧审批 ID 失效 |
 | `Workflow, model, repository or tracked files changed` | 重试参数、Git HEAD、输入文件及镜像配置是否有变化 | 去掉 `--resume` 重新执行，避免在新版本上重放旧补丁 |
 
 ## 策略开发
@@ -802,6 +873,11 @@ my-strategy = "my_package.strategies:MyStrategy"
 src/loopforge/
 ├── main.py              CLI 入口
 ├── server.py            FastAPI 服务 + Dashboard 路由
+├── access.py            身份认证、成员与会话
+├── projects.py          Git 项目登记与 GitHub 浅克隆
+├── executors.py         模型目录和密钥配置接口
+├── paths.py             私有配置目录与子进程环境
+├── recovery.py          失败与中断后的重试
 ├── readiness.py         运行环境检查和单任务预检
 ├── engine.py            核心循环引擎、审批与回滚
 ├── demo.py              离线示例
@@ -819,11 +895,14 @@ src/loopforge/
 ├── db.py                SQLite 持久化层
 ├── dashboard/
 │   ├── index.html       Web 管理界面
+│   ├── access.js        登录与成员授权
+│   ├── projects.js      项目管理
+│   ├── executors.js     模型和执行器配置
 │   ├── dashboard.js     导航、任务筛选、环境与策略
 │   ├── dashboard.css    工作台与任务详情样式
 │   ├── composer.js      新建任务与运行前确认
 │   ├── composer.css     任务表单样式
-│   ├── detail.js        审批、差异和每轮记录
+│   ├── detail.js        审批、差异、每轮记录和重试
 │   ├── dag.js           节点布局、连线、缩放和平移
 │   ├── dag.css          画布和节点样式
 │   ├── workflows.js     可视化编辑器和工作流请求
@@ -839,6 +918,7 @@ src/loopforge/
 │       ├── generate.py
 │       └── review.py
 └── llm/
+    ├── settings.py       执行器配置与模型解析
     ├── client.py         多 provider 统一接口
     ├── types.py          共享类型定义
     └── providers/

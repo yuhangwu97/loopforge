@@ -31,7 +31,8 @@ async function api(path, options) {
   const response = await fetch(BASE + '/api/v1/' + path, {signal: AbortSignal.timeout(15000), ...options});
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(typeof error.detail === 'string' ? error.detail : 'Request failed (' + response.status + ')');
+    if (response.status === 401 && window.sessionRole) location.reload();
+    throw Object.assign(new Error(typeof error.detail === 'string' ? error.detail : 'Request failed (' + response.status + ')'), {status:response.status});
   }
   return response.json();
 }
@@ -50,6 +51,7 @@ function route() {
   const [name, id] = location.hash.slice(1).split('/');
   const tabs = [...document.querySelectorAll('[data-view]')];
   view = tabs.some(a => a.dataset.view === name) ? name : 'tasks';
+  if (view === 'access' && window.sessionRole !== 'owner') view = 'tasks';
   selectedId = view === 'tasks' && /^[a-f0-9]{12}$/.test(id) ? id : null;
   for (const link of tabs) {
     const active = link.dataset.view === view;
@@ -62,13 +64,16 @@ function route() {
   byId('crumb').href = '#' + view;
   byId('crumb-task').hidden = !selectedId;
   byId('crumb-task').textContent = selectedId || '';
-  document.querySelector('.crumb-parent').textContent = view === 'environment' ? 'Resources' : 'Workspace';
+  document.querySelector('.crumb-parent').textContent = ['environment','access','executors'].includes(view) ? 'Settings' : 'Workspace';
   document.title = (selectedId || byId('crumb').textContent) + ' · LoopForge';
   byId('detail').hidden = !selectedId;
   byId('task-home').hidden = Boolean(selectedId);
   document.body.classList.remove('menu-open');
   syncMenu();
   window.scrollTo(0,0);
+  if (view === 'projects') projectsPage.load();
+  if (view === 'executors') executorsPage.load();
+  if (view === 'access') loadAccess();
   if (view === 'strategies') loadStrategies();
   if (view === 'environment') loadEnvironment();
   if (view === 'workflows') workflowEditor.connect();
@@ -173,12 +178,12 @@ function renderTable() {
   const offset = page * pageSize;
   byId('tbody').innerHTML = filtered.slice(offset,offset + pageSize).map(t => {
     const info = t.last_action || t.id;
-    const pending = t.status === 'awaiting_approval' && t.review_available;
+    const pending = t.status === 'awaiting_approval' && t.review_available && window.sessionRole === 'owner';
     const hasScore = t.current_round > 1 || ['done','failed'].includes(t.status);
     return `<tr>
       <td><a class="task-name" href="#tasks/${encodeURIComponent(t.id)}">${esc(t.name)}</a>
         <small title="${esc(info)}">${esc(info)}</small></td>
-      <td>${badge(t.status)}</td>
+      <td>${t.interrupted ? '<span class="badge failed">Interrupted</span>' : badge(t.status)}</td>
       <td><code>${esc(t.strategy)}</code></td>
       <td>${t.current_round}</td><td><code>${hasScore ? t.best_score.toFixed(2) : '—'}</code></td>
       <td><time datetime="${esc(t.created_at)}" title="${esc(new Date(t.created_at).toLocaleString())}">${timeAgo(t.created_at)}</time></td>
@@ -203,7 +208,10 @@ async function loadStrategies() {
         <span><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small></span>
         <span class="text-btn">New task ${icon('arrow')}</span>
       </button>`).join('');
-    list.querySelectorAll('button').forEach(b => b.onclick = () => openDialog(b.dataset.strategy));
+    list.querySelectorAll('button').forEach(b => {
+      if (window.sessionRole === 'owner') b.onclick = () => openDialog(b.dataset.strategy);
+      else b.disabled = true;
+    });
   } catch (e) { list.textContent = 'Could not load strategies. ' + e.message; }
 }
 
@@ -247,6 +255,13 @@ function syncMenu() {
 }
 
 function initDashboard() {
+  byId('access-note').textContent = window.sessionRole === 'operator'
+    ? 'Open Projects to start a Docker workflow. Changes require the workspace owner.'
+    : 'You have read-only access. Browse projects, runs and results here.';
+  if (window.sessionRole === 'viewer') byId('wf-run').hidden = true;
+  if (window.sessionRole === 'operator') {
+    byId('wf-sandbox').disabled = byId('wf-target').readOnly = true;
+  }
   for (const [key, name, glyph] of groups) {
     const button = document.createElement('button');
     button.dataset.group = key;
@@ -276,6 +291,9 @@ function initDashboard() {
   document.querySelectorAll('[data-demo]').forEach(b => b.onclick = runDemo);
   byId('reload').onclick = async () => {
     byId('reload').disabled = true;
+    if (view === 'projects') projectsPage.load();
+    if (view === 'executors') executorsPage.load();
+    if (view === 'access') loadAccess();
     if (view === 'strategies') loadStrategies();
     if (view === 'environment') loadEnvironment();
     if (view === 'workflows') workflowEditor.connect();
@@ -307,4 +325,31 @@ function initDashboard() {
   route();
   if (view !== 'environment') loadEnvironment();
   refresh();
+}
+
+function openWorkflowProject(path) {
+  byId('wf-target').value = path;
+  byId('wf-files').value = '';
+  switchView('workflows');
+}
+
+function fillProjects(select, input, projects, registeredOnly = false) {
+  select.replaceChildren(new Option(registeredOnly ? 'Choose a registered project' : 'Custom path', ''));
+  for (const item of projects) {
+    const option = new Option(item.name + (item.available ? '' : ' · unavailable'), item.path);
+    option.disabled = !item.available;
+    select.add(option);
+  }
+  function sync() {
+    const match = projects.find(p => p.available && p.path === input.value);
+    select.value = match?.path || '';
+    if (registeredOnly && !match) input.value = '';
+  }
+  sync();
+  select.onchange = () => {
+    input.value = select.value;
+    input.dispatchEvent(new Event('input', {bubbles:true}));
+    if (!select.value && !registeredOnly) input.focus();
+  };
+  input.oninput = sync;
 }

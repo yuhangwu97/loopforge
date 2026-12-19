@@ -6,13 +6,14 @@ import asyncio
 from pathlib import Path
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from loopforge.db import save_loop
 from loopforge.llm.providers.cli import COMMANDS, executable
+from loopforge.paths import check_workspace
+from loopforge.projects import require_project_target
 from loopforge.worker import get_worker
-from loopforge.workflow import Workflow, WorkflowEngine
+from loopforge.workflow import CheckStep, Workflow, WorkflowEngine
 
 router = APIRouter(prefix="/api/v1/workflows")
 
@@ -53,20 +54,33 @@ async def validate(workflow: Workflow):
 
 
 @router.post("/run", status_code=201)
-async def run(req: RunSpec):
+async def run(req: RunSpec, request: Request):
     if not req.target.strip():
         raise HTTPException(422, "Choose a Git repository root")
+    target = Path(req.target)
+    if request.state.member["role"] == "operator":
+        spec = req.workflow
+        if (
+            not spec.sandbox or req.include or req.resume or spec.agents or spec.rework
+            or spec.timeout > 300 or len(spec.steps) > 20
+            or not all(isinstance(step, CheckStep) for step in spec.steps)
+        ):
+            raise HTTPException(
+                403, "Operators can run up to 20 Docker Check steps (300s each) "
+                "on registered projects, without extra files, models or retries."
+            )
+        target = await asyncio.to_thread(require_project_target, req.target, root_only=True)
     try:
+        check_workspace(target)
         engine = await asyncio.to_thread(
             WorkflowEngine,
             req.workflow,
-            Path(req.target),
+            target,
             req.resume,
             tuple(req.include),
             web=True,
         )
+        run_id = get_worker().run_in_process(engine)
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc)) from exc
-    save_loop(engine.state)
-    get_worker().run_in_process(engine)
-    return {"id": engine.state.id}
+    return {"id": run_id}

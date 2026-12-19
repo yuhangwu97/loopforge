@@ -21,6 +21,7 @@ from loopforge.context import source_context
 from loopforge.dag import DAG
 from loopforge.engine import LoopEngine
 from loopforge.llm.client import get_llm
+from loopforge.llm.settings import default_model
 from loopforge.llm.types import LLMMessage
 from loopforge.models import (
     Constraints,
@@ -73,7 +74,7 @@ class AgentStep(Consumes):
     @model_validator(mode="after")
     def default_model(self):
         if not self.model and not self.agent:
-            self.model = os.getenv("LOOPFORGE_MODEL", "claude-sonnet-5")
+            self.model = default_model()
         return self
 
 
@@ -542,7 +543,14 @@ def _resume(previous_id: str, fingerprint: str, spec: Workflow):
     ):
         raise ValueError("Rejected or unchanged patch. Start a new workflow.")
     index = data["completed"]
-    if not 0 <= index < len(spec.steps):
+    interrupted_review = (
+        previous.interrupted
+        and index == len(spec.steps)
+        and data.get("final_diff")
+        and data.get("patches")
+        and not data.get("published")
+    )
+    if not interrupted_review and not 0 <= index < len(spec.steps):
         raise ValueError("No failed step to retry")
     return index, [Patch.model_validate(item) for item in data["patches"]], data
 
@@ -591,7 +599,7 @@ class WorkflowEngine(LoopEngine):
             patches=[p.model_dump() for p in patches],
             published=False,
             step_count=len(spec.steps),
-            current_step=spec.steps[index].name,
+            current_step=spec.steps[index].name if index < len(spec.steps) else "Final review",
             workflow=spec.model_dump(exclude_none=True),
             include=list(include),
             web=web,
@@ -604,8 +612,17 @@ class WorkflowEngine(LoopEngine):
                 for name in self.indices
             }
             data["patch_ends"] = prior.get("patch_ends", {})
-            data["current_step"] = next(k for k, v in data["nodes"].items() if v == "pending")
+            data["current_step"] = next(
+                (k for k, v in data["nodes"].items() if v == "pending"), "Final review"
+            )
             state.config.constraints.evaluation = f"DAG · {len(spec.steps)} nodes"
+        if index == len(spec.steps):
+            # Restore only a verified final diff. The new run always asks for fresh approval.
+            with workspace.stage(patches):
+                pass
+            if workspace.diff() != prior["final_diff"]:
+                raise ValueError("The recovered patch differs from the verified one. Start a new run.")
+            data["final_diff"] = prior["final_diff"]
         super().__init__(state)
         self.spec, self.workspace = spec, workspace
         self.index, self.patches = index, patches
@@ -814,7 +831,11 @@ class WorkflowEngine(LoopEngine):
             else:
                 state.errors.append(f"Publication failed: {exc}")
         finally:
-            if state.status != LoopStatus.FAILED or data["completed"] == len(spec.steps):
+            self._finish_interruption()
+            preserve_review = state.interrupted and data.get("final_diff")
+            if state.status != LoopStatus.FAILED or (
+                data["completed"] == len(spec.steps) and not preserve_review
+            ):
                 data.pop("patches", None)
                 data.pop("patch_ends", None)
             state.finished_at = state.updated_at = datetime.now().isoformat()

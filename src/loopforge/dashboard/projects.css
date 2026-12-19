@@ -1,0 +1,41 @@
+#project-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr)); gap:18px }
+.project-card,.project-empty { background:var(--surface); border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow-sm); min-width:0; overflow-wrap:anywhere }
+.project-card { display:flex; flex-direction:column; gap:14px; padding:21px }
+.project-card header,.project-card footer,.project-commit>div { display:flex; align-items:center; gap:10px }
+.project-card header>div { min-width:0 }
+.project-card header h2 { font-size:17px; margin-bottom:2px }
+.project-card header>div span,.project-card .text-btn { font-size:12px }
+.project-card header>div span,.project-path,.project-commit p,.project-empty p,.project-note,.project-fields small { color:var(--text-secondary) }
+.project-card .badge { margin-left:auto }
+.project-path { font-size:12px; overflow-wrap:anywhere }
+.project-card .text-btn { align-self:flex-start; gap:4px }
+.project-commit { background:var(--gray-bg); border-radius:9px; padding:12px 14px; font-size:13px }
+.project-commit .i { width:16px; height:16px; color:var(--accent) }
+.project-commit strong { min-width:0; flex:1 }
+.project-commit code { color:var(--text-muted); font-size:12px }
+.project-commit p { margin-top:4px }
+.project-card footer { flex-wrap:wrap; margin-top:auto; padding-top:14px; gap:6px; border-top:1px solid var(--border) }
+.project-card .btn-sm { padding:7px 9px }
+.project-card .btn-ghost { padding-inline:5px }
+.project-card [data-action=remove]:hover { color:var(--red); background:var(--red-bg) }
+.project-empty { padding:52px 20px; text-align:center }
+.project-empty h2 { margin:14px 0 6px }
+#project-dialog { margin:auto; max-width:none; width:min(485px,100vw - 24px); max-height:calc(100dvh - 32px); color:var(--text); border:1px solid var(--border); border-radius:15px; box-shadow:var(--shadow) }
+#project-dialog::backdrop { background:#15162966 }
+#project-dialog .dialog-header { padding:15px 20px }
+.project-fields { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; padding:21px; overflow-wrap:anywhere }
+.project-fields label { font-size:13px; font-weight:570 }
+.project-fields .input { width:100%; margin-top:6px; height:39px }
+.project-fields small { display:block; font-size:12px; font-weight:400; margin-top:5px }
+.project-note,.project-warning { font-size:13px; border-radius:8px; padding:11px 13px; background:var(--gray-bg) }
+.project-warning { color:var(--red); background:var(--red-bg) }
+#project-dialog .source-switch { display:grid; grid-template-columns:1fr 1fr; gap:4px; border-radius:10px; padding:4px; background:var(--gray-bg); color:var(--text-secondary); font-size:13px; font-weight:570 }
+#project-dialog .source-switch button { border-radius:7px; padding:8px; border:1px solid transparent }
+#project-dialog [aria-pressed=true] { background:white; color:var(--accent); box-shadow:var(--shadow-sm); border-color:var(--border) }
+@media(max-width:530px) {
+  .project-card { padding:16px }
+  .project-card footer .spacer { flex-basis:100% }
+  .project-card footer .btn-secondary,.project-card footer .btn-primary { flex:1 }
+  .project-card .btn-sm { padding-block:9px }
+  .project-fields .input { font-size:16px }
+}

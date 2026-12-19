@@ -1,0 +1,9 @@
+.detail-panel .run-body > a { justify-self:start }
+.recovery { padding:17px 20px; background:#f8f7ff; border:1px solid #e3dffc; border-radius:12px }
+.recovery>div:first-child,#retry-confirm>div { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.recovery strong { margin-right:auto }
+.recovery p { font-size:13px; margin-top:8px; color:var(--text-secondary) }
+#retry-confirm { border-top:1px solid #e3dffc; margin-top:14px; padding-top:6px }
+#retry-confirm pre { max-height:240px; background:white; border:1px solid var(--border) }
+#retry-confirm>div { justify-content:flex-end; margin-top:14px }
+#retry-error { color:var(--red); white-space:pre-wrap }

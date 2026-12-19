@@ -9,17 +9,37 @@
 <link rel="stylesheet" href="/assets/workflows.css">
 <link rel="stylesheet" href="/assets/dag.css">
 <link rel="stylesheet" href="/assets/composer.css">
+<link rel="stylesheet" href="/assets/projects.css">
+<link rel="stylesheet" href="/assets/executors.css">
+<link rel="stylesheet" href="/assets/recovery.css">
+<link rel="stylesheet" href="/assets/access.css">
 </head>
 <body>
+<form id="signin" hidden>
+  <div class="auth-card">
+    <div class="brand"><img src="/assets/mark.svg" alt="" width="32" height="32">LoopForge</div>
+    <h1>Sign in to your workspace</h1>
+    <p>Choose your private key file or enter the access key provided by the workspace owner.</p>
+    <label class="btn btn-primary"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#access"/></svg>Choose a key file<input id="key-file" type="file" accept=".key" aria-label="Choose a key file"></label>
+    <input class="input" id="access-key" type="password" autocomplete="current-password" placeholder="Access key" aria-label="Access key" maxlength="128" required>
+    <button type="submit" class="btn btn-secondary">Sign in</button>
+    <p role="alert" id="signin-error"></p>
+    <p class="signin-note"><strong>On the server?</strong> Run <code>loopforge open</code> from the same directory as the server to sign in once. Your local owner file defaults to <code>~/.config/loopforge/owner.key</code>.</p>
+  </div>
+</form>
+<div id="workspace" hidden>
 <aside id="sidebar">
   <a class="brand" href="#tasks"><img src="/assets/mark.svg" alt="" width="32" height="32"><span>LoopForge</span></a>
   <nav aria-label="Main navigation">
     <p class="eyebrow">Workspace</p>
     <a class="nav-item" href="#tasks" data-view="tasks" title="Tasks"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#tasks"/></svg><span>Tasks</span><small id="task-count" hidden></small></a>
+    <a class="nav-item" href="#projects" data-view="projects" title="Projects"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#projects"/></svg><span>Projects</span></a>
     <a class="nav-item" href="#workflows" data-view="workflows" title="Workflows"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg><span>Workflows</span></a>
     <a class="nav-item" href="#agents" data-view="agents" title="Agents"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#agents"/></svg><span>Agents</span></a>
     <a class="nav-item" href="#strategies" data-view="strategies" title="Strategies"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#strategies"/></svg><span>Strategies</span></a>
-    <p class="eyebrow">Resources</p>
+    <p class="eyebrow">Settings</p>
+    <a class="nav-item" href="#executors" data-view="executors" title="Executors"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#executors"/></svg><span>Executors</span></a>
+    <a class="nav-item owner-only" href="#access" data-view="access" title="Access"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#access"/></svg><span>Access</span></a>
     <a class="nav-item" href="#environment" data-view="environment" title="Environment"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#environment"/></svg><span>Environment</span></a>
     <a class="nav-item" href="https://github.com/yuhangwu97/loopforge#readme" target="_blank" rel="noopener" title="Documentation"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#book"/></svg><span>Documentation</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#link"/></svg></a>
   </nav>
@@ -36,17 +56,38 @@
     <span class="crumb-parent">Workspace</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#right"/></svg><a id="crumb" href="#tasks">Tasks</a>
     <span id="crumb-task" hidden></span>
     <span class="spacer"></span>
+    <span id="member-name"></span><span id="member-role"></span>
+    <button class="btn btn-ghost btn-sm" id="signout" title="Sign out" aria-label="Sign out"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#signout"/></svg>Sign out</button>
     <button class="icon-btn" id="reload" title="Refresh" aria-label="Refresh"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg></button>
   </header>
   <div id="offline" role="alert" hidden>Can’t reach LoopForge. Showing the last update. <button class="text-btn" onclick="refresh()">Try again</button></div>
 
+  <section class="content hidden" id="view-projects"></section>
+  <section class="content hidden" id="view-executors"></section>
+  <section class="content hidden" id="view-access">
+    <div class="heading"><div><h1>Workspace access</h1><p>All members can read this workspace’s projects, run history, artifacts and diffs.</p></div></div>
+    <div class="roles">
+      <section><h2>Owner</h2><p>Manage settings and projects, run trusted host commands, approve changes and retry tasks.</p></section>
+      <section><h2>Operator</h2><p>Run Docker Check steps on connected projects. No model calls, host commands or write-back.</p></section>
+      <section><h2>Viewer</h2><p>Inspect projects and results. Cannot run tasks, approve changes or manage the workspace.</p></section>
+    </div>
+    <div class="section-heading"><h2>Members</h2></div>
+    <form id="add-member">
+      <input class="input" name="member" required maxlength="48" placeholder="Member name" aria-label="Member name">
+      <select name="role" class="select" aria-label="Member role"><option value="viewer">Viewer</option><option value="operator">Operator</option></select>
+      <button class="btn btn-primary">Issue key</button>
+    </form>
+    <div class="directory" id="members"></div>
+    <p class="note">Each key downloads once. Share it privately. Revoking a key ends its sessions and blocks future requests.</p>
+  </section>
   <section class="content" id="view-tasks">
     <div id="task-home">
       <div class="heading">
         <div><h1>Tasks</h1><p>Run checks, review patches and track results.</p></div>
         <button class="btn btn-secondary" data-demo hidden><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>
-        <button class="btn btn-primary" onclick="openDialog()"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>New task</button>
+        <button class="btn btn-primary owner-only" onclick="openDialog()"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>New task</button>
       </div>
+      <p id="access-note"></p>
       <p id="loading" role="status">Loading tasks…</p>
       <div id="welcome" hidden>
         <div class="hero">
@@ -135,6 +176,8 @@
     <button class="btn btn-primary" id="wf-run"><svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1l9 5-9 5z"/></svg> Run workflow</button>
   </div>
   <section id="view-workflows" class="hidden">
+    <p id="operator-rules">Operators can run Docker Check steps on registered projects only. Use up to 20 steps and 300 seconds per step.</p>
+    <div id="project-picker"><label for="wf-project">Saved project</label><select id="wf-project" class="select" aria-label="Saved project"></select></div>
     <div class="wf-settings">
       <label>Workflow name<input class="input" id="wf-name" maxlength="150"></label>
       <label>Git repository root<input class="input" id="wf-target" placeholder="/path/to/project"></label>
@@ -215,12 +258,16 @@
   </dialog>
 
 </main>
+</div>
 <div class="toast-container" id="toasts" role="status"></div>
 <script src="/assets/dashboard.js"></script>
 <script src="/assets/detail.js"></script>
 <script src="/assets/composer.js"></script>
 <script src="/assets/dag.js"></script>
 <script src="/assets/workflows.js"></script>
-<script>initDashboard()</script>
+<script src="/assets/projects.js"></script>
+<script src="/assets/executors.js"></script>
+<script src="/assets/access.js"></script>
+<script>boot()</script>
 </body>
 </html>

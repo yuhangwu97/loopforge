@@ -1,0 +1,48 @@
+#signin { min-height:100dvh; padding:26px; display:grid; place-items:center; background-color:#f5f5fd;
+  background-image:radial-gradient(#deddf2 .9px,transparent 1px); background-size:19px 19px }
+.auth-card { width:min(422px,100%); background:white; padding:34px; border-radius:18px; box-shadow:0 12px 50px #25215710; border:1px solid #dfe0ef }
+.auth-card .brand { min-height:0; margin-bottom:28px; padding:0 }
+.auth-card h1 { font-size:24px; margin-bottom:8px }
+.auth-card p { font-size:13px; color:var(--text-secondary); margin-bottom:18px }
+.auth-card .input,.auth-card .btn { display:flex; width:100%; height:42px; margin-block:12px }
+.auth-card label.btn { cursor:pointer; position:relative }
+#key-file { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer }
+.auth-card label:focus-within { outline:2px solid var(--accent) }
+.auth-card .signin-note { margin:24px 0 0; border-top:1px solid var(--border); padding-top:20px; font-size:12px; line-height:1.7; overflow-wrap:anywhere }
+.signin-note code { font-size:12px; color:var(--accent) }
+#signin-error { color:var(--red); margin:8px 0 }
+#signin-error:empty { display:none }
+#member-name { max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text); font-weight:550 }
+#member-role { background:#efedff; color:#5846c5; padding:3px 9px; font-size:11px; font-weight:560; border-radius:6px; text-transform:capitalize }
+#signout { margin-left:2px }
+#view-access .roles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px }
+.roles section { padding:18px; border-radius:12px; border:1px solid var(--border) }
+.roles h2 { font-size:15px; margin-bottom:8px }
+.roles p { color:var(--text-secondary); font-size:13px }
+#add-member { display:flex; flex-wrap:wrap; gap:10px; margin-bottom:16px }
+#add-member input { flex:1; min-width:165px }
+#members .dir-row > span:last-child { margin-left:0 }
+#members .btn { margin-left:auto; margin-right:0 }
+#members small::first-letter { text-transform:uppercase }
+#access-note { padding:14px 17px; margin:0 0 18px; background:#f6f5ff; border-radius:9px; font-size:13px; color:#514999 }
+body:not([data-role=owner]) :is(.owner-only, [data-demo], #wf-files, .wf-include, #welcome .hero, #welcome .shortcuts, #welcome .section-heading),
+body[data-role=viewer] #wf-run, body[data-role=owner] #access-note { display:none!important }
+body:not([data-role=owner]) #strategy-list button { cursor:default }
+body:not([data-role=owner]) #strategy-list .text-btn { display:none }
+body:not([data-role=operator]) #operator-rules { display:none }
+#operator-rules { padding:12px 28px; font-size:13px; color:#50479b; background:#f7f6ff }
+#project-picker { display:flex; align-items:center; gap:12px; padding:16px 28px 0 }
+#project-picker .select { width:min(335px,65%); font-size:13px }
+#project-picker label { flex:none }
+@media(max-width:760px) {
+  #member-name,.bar>.separator,.bar>.crumb-parent,.bar>.i {display:none}
+  #view-access .roles {grid-template-columns:1fr}
+  .auth-card { padding:24px }
+  #signin {padding:16px}
+  #project-picker {padding-inline:14px}
+  #member-role {padding:3px 6px}
+}
+@media(max-width:460px) {
+  #crumb-task {max-width:80px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden}
+  .bar #signout {padding:5px; font-size:0; gap:0}
+}

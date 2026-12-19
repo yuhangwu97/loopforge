@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from loopforge.llm.settings import default_model
+
 # ── IDs ──────────────────────────────────────────────────────────────
 
 
@@ -79,7 +81,7 @@ class LoopConfig(BaseModel):
     strategy: str = "fix"  # strategy name (registered plugin)
     target: TargetSpec = Field(default_factory=TargetSpec)
     constraints: Constraints = Field(default_factory=Constraints)
-    llm_model: str = "claude-sonnet-5"
+    llm_model: str = Field(default_factory=default_model)
     llm_effort: str = "medium"  # low | medium | high | xhigh | max
     schedule: str | None = None  # cron expression, or None for one-shot
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -145,6 +147,12 @@ class LoopState(BaseModel):
     rounds: list[RoundResult] = Field(default_factory=list)
     total_tokens: int = 0
     pending_review: ReviewRequest | None = None
+    # Server-owned fields are deliberately outside the user-supplied LoopConfig.
+    web_kind: str | None = None
+    managed: bool = False
+    interrupted: bool = False
+    retry_of: str | None = None
+    retried_as: str | None = None
     errors: list[str] = Field(default_factory=list)
     created_at: str = Field(default_factory=lambda: datetime.now().isoformat())
     updated_at: str = Field(default_factory=lambda: datetime.now().isoformat())
@@ -170,6 +178,7 @@ class LoopSummary(BaseModel):
     total_tokens: int
     last_action: str = ""
     review_available: bool = False
+    interrupted: bool = False
     created_at: str
 
 

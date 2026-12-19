@@ -30,6 +30,7 @@ class LoopEngine:
         self.checkpoint: Callable[[LoopState], None] | None = None
         self.state = state
         self._cancel_event = asyncio.Event()
+        self._interruption = False
         self._pause_event = asyncio.Event()
         self._pause_event.set()  # not paused initially
         self._event_queue: asyncio.Queue | None = None
@@ -42,9 +43,17 @@ class LoopEngine:
     def event_queue(self, q: asyncio.Queue):
         self._event_queue = q
 
-    def cancel(self):
+    def cancel(self, *, interrupted: bool = False):
+        if not self._cancel_event.is_set():
+            self._interruption = interrupted
         self._cancel_event.set()
         self.resume()
+
+    def _finish_interruption(self):
+        if self._interruption and self.state.status == LoopStatus.CANCELLED:
+            self.state.interrupted = True
+            self.state.status = LoopStatus.FAILED
+            self.state.errors.append("Server shut down before this run finished.")
 
     def pause(self):
         self._pause_event.clear()
@@ -104,6 +113,8 @@ class LoopEngine:
                 state.current_round += 1
                 state.status = LoopStatus.PLANNING
                 state.updated_at = datetime.now().isoformat()
+                if state.managed and self.checkpoint:
+                    self.checkpoint(state)
                 await self._emit("round_start", {"round": state.current_round})
                 record = RoundResult(
                     round_number=state.current_round, plan="", started_at=state.updated_at
@@ -165,6 +176,7 @@ class LoopEngine:
             state.errors.append(str(exc))
             await self._emit("error", {"round": state.current_round, "error": str(exc)})
         finally:
+            self._finish_interruption()
             state.finished_at = state.updated_at = datetime.now().isoformat()
             await self._emit(
                 "loop_done",
@@ -202,6 +214,9 @@ class LoopEngine:
                         baseline_exit_code=record.baseline_exit_code,
                     )
                     try:
+                        if state.managed and self.checkpoint:
+                            # Store evidence without persisting a live, reusable approval ID.
+                            self.checkpoint(state.model_copy(update={"rounds": [*state.rounds, record]}))
                         await self._emit("approval_required", {"round": number})
                         approved = await self.reviewer(state.pending_review)
                     finally:

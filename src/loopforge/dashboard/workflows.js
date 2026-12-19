@@ -1,4 +1,13 @@
 const workflowEditor = (() => {
+  let catalog = [], defaultModel;
+  function modelChoices(info) {
+    defaultModel = info.default_model;
+    catalog = info.models.map(m => m.id);
+    el('executors').replaceChildren(...catalog.map(id => new Option(id,id)));
+    const menu = el('preset');
+    if (menu) menu.replaceChildren(new Option('Select a configured model…',''),...catalog.map(id => new Option(id,id)));
+  }
+  window.addEventListener('executors-changed', e => modelChoices(e.detail));
   const el = name => document.getElementById('wf-' + name);
   const runners = {'codex':'Codex CLI', 'claude-code':'Claude Code CLI'};
   const kinds = {report:'Report', loop:'Agent', check:'Check', branch:'Branch', parallel:'Parallel', review:'Review'};
@@ -482,6 +491,7 @@ const workflowEditor = (() => {
     draw();
   }
   function environment() {
+    if (window.sessionRole === 'operator') spec.sandbox = true;
     el('sandbox').value = spec.sandbox ? 'docker' : 'host';
     el('environment').textContent = spec.sandbox ?
       'Offline Docker checks · Agents run on the host.' : 'Host shell · Only run trusted commands.';
@@ -594,7 +604,8 @@ const workflowEditor = (() => {
       fields.innerHTML+='<label>Agent role<select class="select" id="wf-role"></select></label>';
       const [name,...suffix] = modelOf(step).split(':');
       const runner = runners[name] ? name : 'api';
-      fields.innerHTML += `<div class="wf-pair"><label>Executor<select class="select" id="wf-runner">
+      fields.innerHTML += `<label>Saved model<select class="select" id="wf-preset"></select></label>
+        <div class="wf-pair"><label>Executor<select class="select" id="wf-runner">
         <option value="codex">Codex CLI</option><option value="claude-code">Claude Code CLI</option>
         <option value="api">Model API</option></select></label>
         <label>Model<input id="wf-model" class="input" placeholder="CLI default"></label></div>`;
@@ -700,6 +711,13 @@ const workflowEditor = (() => {
         } else {step[modelField]=modelOf(step);delete step[roleField];}
         changed();draw();
       };
+      const preset = el('preset');
+      preset.replaceChildren(new Option('Select a configured model…',''),...catalog.map(id => new Option(id,id)));
+      preset.onchange = () => {
+        if (!preset.value) return;
+        step[modelField] = preset.value;
+        changed(); draw();
+      };
       const select = el('runner'), model = el('model');
       select.value = fields.dataset.runner;
       model.value = fields.dataset.model;
@@ -721,7 +739,9 @@ const workflowEditor = (() => {
   document.querySelectorAll('[data-add]').forEach(btn => btn.onclick = () => addNode(btn.dataset.add));
   function addNode(type,drop) {
     const step = structuredClone(templates.flatMap(t=>t.steps).find(s=>kind(s)===type));
-    if (type==='report') {delete step.agent;step.model='claude-code';}
+    if (type==='report') {delete step.agent;step.model=defaultModel || 'claude-code';}
+    if (type==='loop' && defaultModel) step.model=defaultModel;
+    if (type==='review' && defaultModel) step.review_model=defaultModel;
     const names = current.map(s=>s.name);
     for(let n=2; names.includes(step.name); n++) step.name = kinds[type] + ' ' + n;
     const index=current.findIndex(s=>kind(s)==='review');
@@ -801,16 +821,29 @@ const workflowEditor = (() => {
       await openTask(run.id);
     } finally {el('run').disabled=false;}
   }
-  el('run').onclick = guard(()=>start({workflow:spec,target:el('target').value.trim(),
-    include:el('files').value.split('\n').map(x=>x.trim()).filter(Boolean)}));
+  el('run').onclick = guard(() => {
+    const operator = window.sessionRole === 'operator';
+    if (operator && (!el('project').value || el('project').value !== el('target').value)) {
+      throw Error('Choose a saved project first.');
+    }
+    return start({workflow:spec,target:el('target').value.trim(),
+      include:operator ? [] : el('files').value.split('\n').map(x=>x.trim()).filter(Boolean)});
+  });
   templates.push({version:1,name:'New DAG',timeout:120,dag:{concurrency:3,needs:{Start:[]}},
     steps:[{name:'Start',command:'python --version'}]});
   library(); load(templates.find(t=>t.name==='Project health'));
   return {
-    roles:()=>editRole(Object.keys(spec.agents)[0]||'developer'), evidence, download,
+    roles:()=>{
+      editRole(Object.keys(spec.agents)[0]||'developer');
+      api('executors').then(modelChoices).catch(e => toast(e.message, 'error'));
+    }, evidence, download,
     connect:guard(async ()=>{
       if(canvasMode && !stack.length) canvas.fit();
-      const info = await request('workflows/runners');
+      environment();
+      const [projects, config] = await Promise.all([api('projects?brief=true'), api('executors')]);
+      fillProjects(el('project'), el('target'), projects, window.sessionRole === 'operator');
+      modelChoices(config);
+      const info = config.runners;
       el('installed').innerHTML=Object.entries(runners).map(([id,label])=>
         '<span class="'+(info[id]?'found':'')+'">'+label+(info[id]?' detected':' not found')+'</span>').join('');
     }),
@@ -825,10 +858,6 @@ const workflowEditor = (() => {
       el('files').value=config.metadata.include.join('\n');
       document.querySelector('.wf-include').open=!!el('files').value;
       switchView('workflows');
-    }),
-    retry:guard(async id=>{
-      const {config}=await request('loops/'+id);
-      await start({workflow:config.metadata.workflow,target:config.target.path,include:config.metadata.include,resume:id});
     }),
     stop:guard(async id=>{await request('loops/'+id+'/stop',{});await refresh();})
   };

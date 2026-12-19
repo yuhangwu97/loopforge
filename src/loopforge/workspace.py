@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict
 
 from loopforge.artifacts import Artifacts
 from loopforge.models import TargetSpec
+from loopforge.paths import child_env
 from loopforge.strategy.base import ActionPlan
 from loopforge.strategy.edit import Edit
 
@@ -32,7 +33,11 @@ class Patch(BaseModel):
 
 
 def _git(root: Path, *args: str) -> bytes:
-    result = subprocess.run(["git", "-C", str(root), *args], check=False, capture_output=True)
+    result = subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.devnull,
+         "-C", str(root), *args], check=False, capture_output=True,
+        env={k: v for k, v in child_env().items() if not k.startswith("GIT_")},
+    )
     if result.returncode:
         raise ValueError(result.stderr.decode(errors="replace").strip())
     return result.stdout

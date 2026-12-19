@@ -8,8 +8,11 @@ Supports two backends:
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+from pathlib import Path
 
-from loopforge.db import save_loop
+from loopforge.db import load_loop, recover_interrupted, save_loop
+from loopforge.demo import DemoEngine
 from loopforge.engine import LoopEngine
 from loopforge.models import LoopState, LoopStatus, ReviewDecision, ReviewRequest
 
@@ -23,6 +26,10 @@ class LoopWorker:
         self._queues: dict[str, asyncio.Queue] = {}
         self._pending: dict[str, asyncio.Future[bool | str]] = {}
         self._use_celery: bool | None = None
+
+    @staticmethod
+    def recover_interrupted() -> int:
+        return recover_interrupted()
 
     @property
     def use_celery(self) -> bool:
@@ -65,9 +72,31 @@ class LoopWorker:
         # Dispatch to Celery (non-blocking)
         run_loop_task.delay(state.id)
 
-    def run_in_process(self, engine: LoopEngine):
+    def run_in_process(self, engine: LoopEngine) -> str:
         """Run the loop in this process (fallback mode)."""
-        loop_id = engine.state.id
+        from loopforge.workflow import WorkflowEngine
+
+        state = engine.state
+        loop_id = state.id
+        state.managed = True
+        if isinstance(engine, WorkflowEngine):
+            state.web_kind = "workflow"
+            state.retry_of = state.config.metadata.get("resumed_from")
+        elif isinstance(engine, DemoEngine):
+            state.web_kind = "demo"
+        else:
+            state.web_kind = "task"
+            if state.config.target.path.strip():
+                # A later service may be started from a different working directory.
+                state.config.target.path = str(Path(state.config.target.path).absolute())
+        try:
+            save_loop(state, register_web=True)
+        except sqlite3.IntegrityError:
+            # Duplicate clicks and races across workers must not schedule a second execution.
+            original = load_loop(state.retry_of) if state.retry_of else None
+            if original and original.retried_as:
+                return original.retried_as
+            raise
 
         async def wait_for_review(request: ReviewRequest) -> bool | str:
             future = asyncio.get_running_loop().create_future()
@@ -84,6 +113,7 @@ class LoopWorker:
 
         task = asyncio.create_task(self._run_loop(engine, loop_id))
         self._tasks[loop_id] = task
+        return loop_id
 
     def review(self, loop_id: str, decision: ReviewDecision) -> bool:
         state = self.active(loop_id)
@@ -124,16 +154,22 @@ class LoopWorker:
                 self._tasks.pop(loop_id, None)
                 self._queues.pop(loop_id, None)
 
-    def cancel_loop(self, loop_id: str):
+    def cancel_loop(self, loop_id: str, *, interrupted: bool = False):
         engine = self._engines.get(loop_id)
         if engine:
-            engine.cancel()
             pending = self._pending.get(loop_id)
+            if (
+                interrupted and pending and pending.done()
+                and not pending.cancelled() and pending.result() is False
+            ):
+                return  # Do not turn an explicit rejection into a retryable interruption.
+            engine.cancel(interrupted=interrupted)
             if pending and not pending.done():
                 pending.set_result(False)
             elif (
                 (
-                    engine.state.config.strategy == "workflow"
+                    interrupted
+                    or engine.state.config.strategy == "workflow"
                     or engine.state.config.constraints.sandbox
                 )
                 and engine.state.status != LoopStatus.IDLE
@@ -143,7 +179,7 @@ class LoopWorker:
 
     async def shutdown(self):
         for loop_id in list(self._engines):
-            self.cancel_loop(loop_id)
+            self.cancel_loop(loop_id, interrupted=True)
         await asyncio.gather(*self._tasks.values(), return_exceptions=True)
 
     def pause_loop(self, loop_id: str):

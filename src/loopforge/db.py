@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 from loopforge.models import LoopConfig, LoopState, LoopStatus
@@ -60,15 +62,82 @@ def init_db():
             );
 
             CREATE INDEX IF NOT EXISTS idx_rounds_loop ON rounds(loop_id, round_number);
+
+            -- Only in-process web tasks register ownership. No CLI/Celery inference from status.
+            CREATE TABLE IF NOT EXISTS web_runs (
+                loop_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                host TEXT NOT NULL,
+                pid INTEGER,
+                interrupted INTEGER NOT NULL DEFAULT 0,
+                retry_of TEXT UNIQUE
+            );
         """)
 
 
 # ── CRUD Operations ──────────────────────────────────────────────────
 
 
-def save_loop(state: LoopState):
+def recover_interrupted() -> int:
+    """Mark abandoned local runs failed, never executing or publishing anything."""
+    if os.name != "posix":
+        return 0  # kill(pid, 0) is a liveness probe on POSIX only.
+    recovered = 0
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT loop_id, pid FROM web_runs WHERE host = ? AND pid IS NOT NULL",
+            (socket.gethostname(),),
+        ).fetchall()
+        for row in rows:
+            try:
+                os.kill(row["pid"], 0)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                continue  # A different live service still owns this task.
+            else:
+                continue
+            now = datetime.now().isoformat()
+            # Concurrent startup may have claimed this interruption already.
+            if not conn.execute(
+                "UPDATE web_runs SET pid = NULL, interrupted = 1 WHERE loop_id = ? AND pid = ?",
+                (row["loop_id"], row["pid"]),
+            ).rowcount:
+                continue
+            recovered += conn.execute(
+                """
+                UPDATE loops SET status = 'failed', updated_at = ?, finished_at = ?,
+                    errors_json = json_insert(errors_json, '$[#]', ?)
+                WHERE id = ? AND status NOT IN ('failed', 'done', 'cancelled')
+                """,
+                (
+                    now, now,
+                    ("Server process exited. Inspect files and any commands still running "
+                     "before retrying."),
+                    row["loop_id"],
+                ),
+            ).rowcount
+    return recovered
+
+
+def save_loop(state: LoopState, *, register_web: bool = False):
     """Insert or update a loop."""
     with get_conn() as conn:
+        if register_web:
+            # Reserve one successor per source in the same transaction as its initial state.
+            conn.execute(
+                "INSERT INTO web_runs (loop_id, kind, host, pid, retry_of) VALUES (?,?,?,?,?)",
+                (state.id, state.web_kind, socket.gethostname(), os.getpid(), state.retry_of),
+            )
+            if state.retry_of and not conn.execute(
+                "SELECT id FROM loops WHERE id = ? AND status = 'failed'", (state.retry_of,)
+            ).fetchone():
+                raise ValueError("The source run is no longer available for retry.")
+        if state.status in (LoopStatus.DONE, LoopStatus.FAILED, LoopStatus.CANCELLED):
+            conn.execute(
+                "UPDATE web_runs SET pid = NULL, interrupted = ? WHERE loop_id = ?",
+                (state.interrupted, state.id),
+            )
         conn.execute(
             """
             INSERT OR REPLACE INTO loops
@@ -120,7 +189,12 @@ def save_loop(state: LoopState):
 def load_loop(loop_id: str) -> LoopState | None:
     """Load a loop by ID."""
     with get_conn() as conn:
-        row = conn.execute("SELECT * FROM loops WHERE id = ?", (loop_id,)).fetchone()
+        row = conn.execute(
+            """SELECT l.*, w.kind, w.interrupted, w.retry_of, child.loop_id AS retried_as
+               FROM loops AS l LEFT JOIN web_runs AS w ON w.loop_id = l.id
+               LEFT JOIN web_runs AS child ON child.retry_of = l.id WHERE l.id = ?""",
+            (loop_id,),
+        ).fetchone()
         if not row:
             return None
 
@@ -135,6 +209,10 @@ def load_loop(loop_id: str) -> LoopState | None:
         return LoopState(
             id=row["id"],
             config=config,
+            web_kind=row["kind"],
+            interrupted=bool(row["interrupted"]),
+            retry_of=row["retry_of"],
+            retried_as=row["retried_as"],
             status=LoopStatus(row["status"]),
             current_round=row["current_round"],
             best_score=row["best_score"],
@@ -152,13 +230,13 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
     with get_conn() as conn:
         query = """
             SELECT id, name, COALESCE(json_extract(config_json, '$.strategy'), 'fix') AS strategy,
-                   status, current_round, best_score, total_tokens,
+                   interrupted, status, current_round, best_score, total_tokens,
                    created_at, COALESCE(
                        json_extract(errors_json, '$[#-1]'),
                        json_extract(rounds_json, '$[#-1].actions[#-1].description'),
                        json_extract(rounds_json, '$[#-1].plan'), ''
                    ) AS last_action
-            FROM loops
+            FROM loops LEFT JOIN web_runs ON web_runs.loop_id = loops.id
         """
         if status:
             query += " WHERE status = ?"
@@ -173,6 +251,7 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
                 "last_action": r["last_action"][:240],
                 "strategy": r["strategy"],
                 "status": r["status"],
+                "interrupted": bool(r["interrupted"]),
                 "current_round": r["current_round"],
                 "best_score": r["best_score"],
                 "total_tokens": r["total_tokens"],
@@ -187,6 +266,7 @@ def delete_loop(loop_id: str):
     with get_conn() as conn:
         conn.execute("DELETE FROM rounds WHERE loop_id = ?", (loop_id,))
         conn.execute("DELETE FROM loops WHERE id = ?", (loop_id,))
+        conn.execute("DELETE FROM web_runs WHERE loop_id = ?", (loop_id,))
 
 
 def load_rounds(loop_id: str) -> list[dict[str, Any]]:

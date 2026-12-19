@@ -3,24 +3,19 @@
 from __future__ import annotations
 
 import os
-import re
 import shutil
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
 from loopforge import __version__
-from loopforge.llm.client import model_provider
 from loopforge.llm.providers.cli import COMMANDS, CLIProvider, executable
+from loopforge.llm.settings import API_KEYS, load_settings, model_provider, valid_model
 from loopforge.models import LoopConfig
+from loopforge.paths import check_workspace
 from loopforge.strategy.registry import list_strategies
 
 BUILTINS = {"fix", "generate", "review", "refactor", "optimize"}
-API_KEYS = {
-    "anthropic": "ANTHROPIC_API_KEY",
-    "openai": "OPENAI_API_KEY",
-    "deepseek": "DEEPSEEK_API_KEY",
-}
 
 
 class Environment(BaseModel):
@@ -38,22 +33,14 @@ class Preflight(BaseModel):
 
 
 def environment() -> Environment:
-    model = os.getenv("LOOPFORGE_MODEL", "claude-sonnet-5")
-    # Keep accidental paths and arbitrary configuration strings out of the dashboard.
-    if (
-        not model_provider(model)
-        or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9./:_-]*", model)
-        or ":/" in model
-        or any(model == os.getenv(key) for key in API_KEYS.values())
-    ):
-        model = ""
+    config = load_settings()
     return Environment(
         version=__version__,
-        default_model=model,
+        default_model=config.default,
         git=bool(shutil.which("git")),
         docker=bool(shutil.which("docker")),
         runners={name: bool(executable(name)) for name in COMMANDS},
-        api_keys={name: bool(os.getenv(key, "").strip()) for name, key in API_KEYS.items()},
+        api_keys={name: bool(config.key(name)) for name in API_KEYS},
     )
 
 
@@ -63,6 +50,7 @@ def _check_target(path: str, report: Preflight) -> None:
         return
     try:
         target = Path(path).resolve(strict=True)
+        check_workspace(target)
         directory = target.is_dir()
         if not (directory or target.is_file()):
             report.errors.append("Choose a regular file or a directory.")
@@ -81,7 +69,7 @@ def _check_model(config: LoopConfig, env: Environment, report: Preflight) -> Non
     model = config.llm_model or env.default_model
     provider = model_provider(model)
     missing = ""
-    if provider is None:
+    if provider is None or not valid_model(model):
         report.errors.append(
             "Choose codex, claude-code, or a supported Anthropic, DeepSeek or OpenAI model."
         )
@@ -98,8 +86,8 @@ def _check_model(config: LoopConfig, env: Environment, report: Preflight) -> Non
             report.errors.append(f"Use {provider} or {provider}:model-id.")
     elif not env.api_keys[provider]:
         missing = (
-            f"Model calls need {API_KEYS[provider]}. Set it and restart LoopForge "
-            "or select another model."
+            f"Model calls need {API_KEYS[provider]}. Add the key in Executors "
+            "or select another configured model."
         )
 
     if not missing:

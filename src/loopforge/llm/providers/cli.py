@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from loopforge.llm.types import LLMResponse, LLMStreamChunk
+from loopforge.paths import child_env
 
 COMMANDS = {"codex": "codex", "claude-code": "claude"}
 
@@ -109,6 +110,7 @@ class CLIProvider:
             proc = await asyncio.create_subprocess_exec(
                 *args,
                 cwd=cwd,
+                env=child_env(),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,

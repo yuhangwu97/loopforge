@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 
 from loopforge.artifacts import read_archive, validate_path
+from loopforge.paths import child_env
 
 IMAGE = "loopforge-sandbox:local"
 SKIP_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache"}
@@ -58,6 +59,7 @@ async def _remove(name: str):
         "rm",
         "--force",
         name,
+        env=child_env(),
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.PIPE,
     )
@@ -135,6 +137,7 @@ async def docker_check(
             proc = await asyncio.create_subprocess_exec(
                 *args,
                 stdin=source,
+                env=child_env(),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )

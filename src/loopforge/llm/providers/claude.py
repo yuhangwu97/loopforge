@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any, AsyncIterator
+from collections.abc import AsyncIterator
+from typing import Any
 
 from loopforge.llm.types import LLMResponse, LLMStreamChunk
 
 
 class ClaudeProvider:
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, *, official: bool = False):
         import anthropic
-        self.client = anthropic.AsyncAnthropic(api_key=api_key)
+        # Do not send dashboard-managed credentials to a custom environment endpoint.
+        self.client = anthropic.AsyncAnthropic(
+            api_key=api_key, base_url="https://api.anthropic.com" if official else None
+        )
 
     async def chat(
         self,
@@ -28,11 +32,11 @@ class ClaudeProvider:
             else:
                 user_msgs.append(m)
 
-        kwargs: dict[str, Any] = dict(
-            model=model,
-            max_tokens=max_tokens,
-            messages=user_msgs,
-        )
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "messages": user_msgs,
+        }
         if system:
             kwargs["system"] = system
         if temperature > 0:
@@ -63,11 +67,11 @@ class ClaudeProvider:
             else:
                 user_msgs.append(m)
 
-        kwargs: dict[str, Any] = dict(
-            model=model,
-            max_tokens=max_tokens,
-            messages=user_msgs,
-        )
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "messages": user_msgs,
+        }
         if system:
             kwargs["system"] = system
         if temperature > 0:

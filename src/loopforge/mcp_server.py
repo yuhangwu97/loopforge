@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Annotated, Any
@@ -59,7 +60,19 @@ def create_server(target: Path, workflows: Path, port: int, sandbox=False):
 
     async def request(route, payload=None):
         try:
-            async with httpx.AsyncClient(base_url=base, timeout=30, trust_env=False) as client:
+            key_path = os.environ.get("LOOPFORGE_ACCESS_KEY_FILE")
+            if not key_path:
+                raise ValueError("Set LOOPFORGE_ACCESS_KEY_FILE to the local API key file.")
+            try:
+                key = Path(key_path).expanduser().read_text().strip()
+            except OSError:
+                raise ValueError("Check LOOPFORGE_ACCESS_KEY_FILE and permissions.") from None
+            if not re.fullmatch(r"lf_[a-zA-Z0-9_-]{43}", key):
+                raise ValueError("Invalid LoopForge access key file.")
+            async with httpx.AsyncClient(
+                base_url=base, timeout=30, trust_env=False,
+                headers={"Authorization": "Bearer " + key},
+            ) as client:
                 response = await (
                     client.get(route) if payload is None else client.post(route, json=payload)
                 )

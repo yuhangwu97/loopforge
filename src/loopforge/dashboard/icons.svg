@@ -27,4 +27,8 @@
   <symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
   <symbol id="diff" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="3"/><path d="M9 9h6m-3-3v6m-3 4h6"/></symbol>
   <symbol id="environment" viewBox="0 0 24 24"><path d="M2 7h4m4 0h12M8 5a2 2 0 1 1 0 4 2 2 0 1 1 0-4ZM2 17h12m4 0h4m-6-2a2 2 0 1 1 0 4 2 2 0 1 1 0-4Z"/></symbol>
+  <symbol id="projects" viewBox="0 0 24 24"><path d="M2.5 7V5a2 2 0 0 1 2-2H10l2 3h7.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2V7ZM3 10h18"/></symbol>
+  <symbol id="executors" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+  <symbol id="access" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6"/></symbol>
+  <symbol id="signout" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m6-14 5 5-5 5m5-5H9"/></symbol>
 </svg>

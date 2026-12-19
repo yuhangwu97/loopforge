@@ -1,0 +1,37 @@
+#view-executors .ex-overview {
+  display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:16px;
+  padding:20px 22px; border:1px solid #dcd9fb; border-radius:13px; background:#f6f5ff;
+}
+.ex-overview>div { min-width:0; overflow-wrap:anywhere }
+.ex-overview .eyebrow { color:var(--accent) }
+.ex-overview h2 { margin:5px 0 }
+.ex-overview p,.ex-form p { color:var(--text-secondary); font-size:13px }
+.ex-columns { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); gap:28px; margin-top:30px }
+.ex-columns h2 { margin-bottom:14px }
+.ex-model,.ex-key,.ex-actions { display:flex; align-items:center; gap:12px }
+.ex-model,.ex-key { padding:15px 17px; border-bottom:1px solid var(--border); min-height:75px }
+.ex-model:last-child,.ex-key:last-child { border-bottom:0 }
+.ex-model-name { overflow-wrap:anywhere; min-width:0 }
+.ex-columns small { color:var(--text-secondary); font-size:12px; display:block; margin-top:2px }
+.ex-ready { color:var(--green) }
+.ex-actions { gap:4px; margin-left:auto; flex-shrink:0 }
+.ex-actions .icon-btn:hover,.ex-actions [data-action=clear] { color:var(--red) }
+.ex-default { border-radius:6px; color:var(--accent); background:#efedff; padding:5px 10px; font:580 12px var(--font) }
+.ex-columns .note { margin-top:12px; line-height:1.65 }
+.ex-columns .text-btn { margin-top:16px }
+.ex-dialog { margin:auto; width:min(460px,94vw); border-radius:14px; border:1px solid var(--border); color:var(--text); box-shadow:var(--shadow) }
+.ex-dialog::backdrop { background:#15162966 }
+.ex-form { padding:20px }
+.ex-form label { font-size:13px; font-weight:560 }
+.ex-form input { display:block; margin:7px 0 10px; width:100%; height:40px; font:13px var(--mono) }
+.ex-form .ex-error { color:var(--red); margin-top:12px; white-space:pre-wrap }
+@media(max-width:1020px) {
+  .ex-columns { grid-template-columns:minmax(0,1fr); gap:24px }
+}
+@media(max-width:565px) {
+  .ex-model,.ex-key { gap:8px; padding:13px }
+  .ex-model .tile { display:none }
+  .ex-model .btn,.ex-key .btn { padding:7px 8px }
+  .ex-key { flex-wrap:wrap }
+  .ex-form input { font-size:16px }
+}

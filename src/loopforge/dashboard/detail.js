@@ -45,6 +45,7 @@ function reviewPanel(review, demo, workflow) {
     ${workflow ? '' : checkOutput('Before',review.baseline_exit_code,review.baseline_output)}
     ${formatDiff(review.diff)}
     <p>${impact}</p>
+    ${window.sessionRole !== 'owner' ? '<p>Only the workspace owner can decide on this change.</p></section>' : `
     <div class="review-controls">
       <button class="btn btn-secondary reject" data-decision="reject">Reject &amp; stop</button>
       ${review.can_rework ? '<button class="btn btn-secondary" data-decision="rework">Request rework</button>' : ''}
@@ -55,7 +56,7 @@ function reviewPanel(review, demo, workflow) {
       <button class="btn btn-secondary" type="button" data-decision="cancel">Cancel</button>
       <button class="btn btn-primary">Send feedback</button>
     </form>` : ''}
-  </section>`;
+  </section>`}`;
 }
 
 function workflowPanel(loop) {
@@ -63,18 +64,14 @@ function workflowPanel(loop) {
   const outcome = meta.published ? 'Applied to project' : loop.status === 'done' ? 'No changes needed'
     : loop.status === 'awaiting_approval' ? (meta.web ? 'Awaiting your approval' : 'Confirm in the terminal')
     : 'No changes applied';
-  const retry = !meta.blocked && loop.status === 'failed' && meta.completed < meta.step_count;
-  const stop = meta.web && isRunning(loop.status);
+  const owner = window.sessionRole === 'owner';
   return `<section class="workflow-summary">
     <strong>${esc(meta.completed)}/${esc(meta.step_count)} steps passed</strong> · ${outcome}
-    ${meta.resumed_from ? '<p>Resumed from ' + esc(meta.resumed_from) + '</p>' : ''}
     ${meta.nodes ? '<div class="dag-progress">' + Object.entries(meta.nodes).map(([name,status]) =>
-      `<span>${esc(name)} · <strong>${esc(status)}</strong></span>`).join('') + '</div>' : ''}
-    ${retry ? `<p>Retry ${esc(meta.current_step)} with <code>--resume ${esc(loop.id)}</code></p>` : ''}
+      `<span>${esc(name)} · <strong>${loop.interrupted && status === 'running' ? 'interrupted' : esc(status)}</strong></span>`).join('') + '</div>' : ''}
     <div class="workflow-actions">
       ${meta.workflow ? '<button class="btn btn-secondary btn-sm" data-workflow="loadRun">Open in editor</button>' : ''}
-      ${retry && meta.workflow ? '<button class="btn btn-primary btn-sm" data-workflow="retry">Retry failed step</button>' : ''}
-      ${stop ? '<button class="btn btn-secondary btn-sm" data-workflow="stop">Stop workflow</button>' : ''}
+      ${owner && loop.managed && isRunning(loop.status) ? '<button class="btn btn-secondary btn-sm" data-workflow="stop">Stop workflow</button>' : ''}
     </div>
     ${workflowEditor.evidence(meta,loop.id)}
     ${meta.final_diff && !loop.pending_review ? '<details><summary>Final diff</summary>' + formatDiff(meta.final_diff) + '</details>' : ''}
@@ -98,12 +95,13 @@ function roundPanel(round, open) {
 }
 
 function renderDetail(loop) {
-  const demo = loop.config.llm_model === 'offline';
+  const demo = loop.web_kind === 'demo' || (!loop.web_kind && loop.config.llm_model === 'offline');
   const workflow = loop.config.strategy === 'workflow';
   const review = loop.pending_review;
   let html = `<a class="text-btn return" href="#tasks">${icon('back')}All tasks</a>
-    <div class="heading"><h1>${esc(loop.config.name)}</h1>${badge(loop.status)}</div>
+    <div class="heading"><h1>${esc(loop.config.name)}</h1>${loop.interrupted ? '<span class="badge failed">Interrupted</span>' : badge(loop.status)}</div>
     <div class="run-layout"><div class="run-body">`;
+  html += recoveryPanel(loop, demo, workflow);
   if (loop.errors.length) {
     html += `<section class="errors"><strong>Errors</strong>${loop.errors.map(e => '<p>' + esc(e) + '</p>').join('')}</section>`;
   }
@@ -115,7 +113,7 @@ function renderDetail(loop) {
     html += `<p class="notice">${icon('running')} ${esc(statusLabels[loop.status])} · Waiting for the next update…</p>`;
   } else if (demo && loop.status === 'done') {
     html += `<div class="notice pass">${icon('done')} The fix passed the check.
-      <button class="text-btn" onclick="openDialog('fix')">Fix your own code ${icon('arrow')}</button></div>`;
+      ${window.sessionRole === 'owner' ? `<button class="text-btn" onclick="openDialog('fix')">Fix your own code ${icon('arrow')}</button>` : ''}</div>`;
   }
   if (loop.rounds.length) {
     html += loop.rounds.map((r,i) => roundPanel(r, !review && i === loop.rounds.length - 1)).join('');
@@ -130,7 +128,8 @@ function renderDetail(loop) {
       finally { b.disabled = false; }
     };
   });
-  if (review) bindReview(loop.id, review);
+  if (review && window.sessionRole === 'owner') bindReview(loop.id, review);
+  bindRecovery(loop);
 }
 
 function bindReview(loopId, review) {
@@ -196,4 +195,96 @@ async function showDetail(id) {
     panel.innerHTML = `<a class="text-btn return" href="#tasks">${icon('back')}All tasks</a>
       <p>Could not load task. ${esc(error.message)}</p><button class="text-btn" onclick="refresh(true)">Retry</button>`;
   }
+}
+
+function recoveryPanel(loop, demo, workflow) {
+  const meta = loop.config.metadata;
+  const source = loop.retry_of || (workflow && meta.resumed_from);
+  const runLink = (id, label) => `<a class="text-btn" href="#tasks/${encodeURIComponent(id)}">${label} ${esc(id)} ${icon('arrow')}</a>`;
+  let html = source ? runLink(source, 'Original run') : '';
+  if (loop.retried_as) return html + runLink(loop.retried_as, 'Open retry');
+  if (window.sessionRole !== 'owner') return html;
+  if (!workflow && !demo && loop.managed && (isRunning(loop.status) || loop.status === 'paused')) {
+    return html + '<div><button class="btn btn-secondary btn-sm" id="stop-task">Stop task</button></div>';
+  }
+  if (loop.status !== 'failed') return html;
+
+  let label, description, commands;
+  if (workflow) {
+    const restored = loop.interrupted && meta.completed === meta.step_count && meta.final_diff && meta.patches?.length;
+    if (meta.blocked || !meta.workflow || (!restored && meta.completed >= meta.step_count)) return html;
+    label = restored ? 'Restore review' : loop.interrupted ? 'Resume workflow' : 'Retry failed step';
+    description = restored
+      ? 'Verify the saved patch against the original repository and request a new approval. No checks will run again.'
+      : `Reuse ${meta.completed} completed steps. Unfinished steps and incomplete parallel groups will run again. Changes still require approval.`;
+    if (!restored) {
+      const pending = meta.workflow.steps.filter((step,index) =>
+        meta.nodes ? meta.nodes[step.name] !== 'done' : index >= meta.completed);
+      commands = JSON.stringify(pending, null, 2);
+    }
+  } else if (demo) {
+    if (loop.web_kind !== 'demo') return html;
+    label = 'Restart demo';
+    description = 'Use a fresh temporary directory and ask for approval again. Your project stays untouched.';
+  } else {
+    if (!['fix','optimize','review','refactor','generate'].includes(loop.config.strategy)) return html;
+    label = 'Retry task';
+    description = 'Start at round one with the current files. Previous edits remain in place. Each new edit requires approval.';
+    commands = loop.config.constraints.evaluation;
+  }
+  const where = loop.config.constraints.sandbox ? 'in Docker' : 'on the host';
+  return html + `<section class="recovery">
+    <div><strong>${loop.interrupted ? 'Run interrupted' : 'Retry in a new run'}</strong>
+      <button class="btn btn-primary btn-sm" id="retry-open">${icon('refresh')}${label}</button></div>
+    <p>${esc(description)}</p>
+    <div id="retry-confirm" hidden>
+      ${commands ? `<p>Review what will run ${where} for <code>${esc(loop.config.target.path)}</code>. Commands can have side effects, and model calls may incur charges. Verify that previous commands have stopped.</p>
+        <pre>${esc(commands)}</pre>` : ''}
+      <p id="retry-error" role="alert"></p>
+      <div><button class="btn btn-secondary btn-sm" id="retry-cancel">Cancel</button>
+        <button class="btn btn-primary btn-sm" id="retry-submit">Confirm retry</button></div>
+    </div>
+  </section>`;
+}
+
+function bindRecovery(loop) {
+  const stop = byId('stop-task');
+  if (stop) stop.onclick = async () => {
+    if (!confirm('Stop this task? Earlier edits and command side effects may remain.')) return;
+    stop.disabled = true;
+    try {
+      await api('loops/' + loop.id + '/stop', {method:'POST'});
+      toast('Stop requested.');
+      await refresh(true);
+    } catch (error) { toast(error.message,'error'); }
+    finally { stop.disabled = false; }
+  };
+  const open = byId('retry-open');
+  if (!open) return;
+  const panel = byId('retry-confirm'), submit = byId('retry-submit'), cancel = byId('retry-cancel');
+  const errorBox = byId('retry-error');
+  open.onclick = () => {
+    open.hidden = true;
+    panel.hidden = false;
+    cancel.focus();
+  };
+  cancel.onclick = () => {
+    panel.hidden = true;
+    open.hidden = false;
+    open.focus();
+  };
+  submit.onclick = async () => {
+    submit.disabled = cancel.disabled = true;
+    errorBox.textContent = '';
+    try {
+      const run = await api('loops/' + loop.id + '/retry', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirm:true})
+      });
+      await openTask(run.id);
+    } catch (error) {
+      errorBox.textContent = error.message;
+    } finally {
+      submit.disabled = cancel.disabled = false;
+    }
+  };
 }

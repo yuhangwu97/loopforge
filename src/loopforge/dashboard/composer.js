@@ -13,6 +13,7 @@
           <label>Task name <span>(optional)</span>
             <input class="input" id="dlg-name" placeholder="Generated from strategy and path">
           </label>
+          <label hidden>Saved project<select class="select" id="dlg-project"></select></label>
           <label>Target path
             <input class="input" id="dlg-target" placeholder="/path/to/project" required pattern=".*\\S.*"
               aria-describedby="dlg-path-hint" spellcheck="false">
@@ -69,18 +70,11 @@
     return data;
   }
 
-  function fillModels(menu, {default_model, runners, api_keys}) {
-    const models = new Map([
-      ['codex', ['Codex CLI', runners.codex]],
-      ['claude-code', ['Claude Code CLI', runners['claude-code']]],
-      ['deepseek-chat', ['deepseek-chat', api_keys.deepseek]],
-      ['claude-sonnet-5', ['claude-sonnet-5', api_keys.anthropic]],
-      ['gpt-4o', ['gpt-4o', api_keys.openai]],
-    ]);
-    if (default_model && !models.has(default_model)) models.set(default_model, [default_model]);
-    for (const [id, [name, found]] of models) {
-      const suffix = found === false ? (id in runners ? ' · not found' : ' · no key') : '';
-      menu.add(new Option(name + suffix, id));
+  function fillModels(menu, {default_model, models, runners}) {
+    for (const {id, provider, available} of models) {
+      const label = id === 'codex' ? 'Codex CLI' : id === 'claude-code' ? 'Claude Code CLI' : id;
+      const suffix = available ? '' : (provider in runners ? ' · not found' : ' · no key');
+      menu.add(new Option(label + suffix, id));
     }
     menu.add(new Option('Other model…', ''));
     menu.value = default_model;
@@ -94,7 +88,8 @@
     ['review', 'ruff check .'],
   ]);
 
-  window.openDialog = strategyName => {
+  window.openDialog = (strategyName, path='') => {
+    if (window.sessionRole !== 'owner') return;
     strategyName ||= 'fix';
     if (document.getElementById('task-composer')) return;
     const dialog = document.createElement('dialog');
@@ -167,7 +162,9 @@
       submit.disabled = true;
       submit.textContent = 'Loading…';
       result.hidden = true;
-      const [strategies, env] = await Promise.all([request('strategies'), request('environment')]);
+      const [strategies, env, projects] = await Promise.all([
+        request('strategies'), request('executors'), request('projects?brief=true')
+      ]);
       if (!dialog.open) return;
       if (!strategies.some(item => item.name === strategyName)) {
         throw new Error('This strategy is unavailable. Check the installed strategies.');
@@ -175,6 +172,9 @@
       for (const item of strategies) el('strategy').add(new Option(item.name, item.name));
       el('strategy').value = strategyName;
       fillModels(el('model'), env);
+      el('target').value = path;
+      el('project').parentElement.hidden = !projects.length;
+      fillProjects(el('project'), el('target'), projects);
       update();
       submit.disabled = fields.disabled = false;
       el('name').focus();
