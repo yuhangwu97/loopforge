@@ -79,6 +79,7 @@ function route() {
   window.scrollTo(0,0);
   if (view === 'tasks' && !selectedId) loadHome();
   if (view === 'deliveries') window.deliveryDesk.load(id);
+  if (view === 'knowledge') window.knowledgeDesk.load(id);
   if (view === 'projects') projectsPage.load();
   if (view === 'templates') templateCenter.load();
   if (view === 'executors') executorsPage.load();
@@ -374,6 +375,7 @@ function initDashboard() {
     byId('reload').disabled = true;
     if (view === 'tasks' && !selectedId) await loadHome();
     if (view === 'deliveries') await window.deliveryDesk.load(location.hash.split('/')[1]);
+    if (view === 'knowledge') await window.knowledgeDesk.load(location.hash.split('/')[1]);
     if (view === 'projects') await projectsPage.load();
     if (view === 'templates') await templateCenter.load();
     if (view === 'executors') executorsPage.load();

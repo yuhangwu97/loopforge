@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from loopforge import __version__, changes, decisions, deliveries
+from loopforge import __version__, changes, decisions, deliveries, knowledge
 from loopforge.access import init_access, workspace_access
 from loopforge.access import router as auth
 from loopforge.db import delete_loop, init_db, list_loops, load_loop
@@ -45,6 +45,7 @@ async def lifespan(app):
     decisions.init_decisions()
     init_projects()
     deliveries.init_deliveries()
+    knowledge.init_knowledge()
     get_worker().recover_interrupted()
     try:
         yield
@@ -72,6 +73,7 @@ app.include_router(recovery)
 app.include_router(changes.router)
 app.include_router(decisions.router)
 app.include_router(deliveries.router)
+app.include_router(knowledge.router)
 app.include_router(workflows)
 app.mount(
     "/assets",

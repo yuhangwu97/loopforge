@@ -19,6 +19,8 @@
 <link rel="stylesheet" href="/assets/changes.css">
 <link rel="stylesheet" href="/assets/lifecycle.css">
 <link rel="stylesheet" href="/assets/deliveries.css">
+<link rel="stylesheet" href="/assets/knowledge.css">
+<link rel="stylesheet" href="/assets/knowledge-picker.css">
 </head>
 <body>
 <form id="signin" hidden>
@@ -41,6 +43,7 @@
     <p class="eyebrow">Workspace</p>
     <a class="nav-item" href="#tasks" data-view="tasks" title="Tasks"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#tasks"/></svg><span>Tasks</span><small id="task-count" hidden></small></a>
     <a class="nav-item" href="#deliveries" data-view="deliveries" title="Deliveries"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#deliveries"/></svg><span>Deliveries</span></a>
+    <a class="nav-item" href="#knowledge" data-view="knowledge" title="Project knowledge"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#knowledge"/></svg><span>Project knowledge</span></a>
     <a class="nav-item" href="#projects" data-view="projects" title="Projects"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#projects"/></svg><span>Projects</span></a>
     <a class="nav-item" href="#templates" data-view="templates" title="Templates"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#templates"/></svg><span>Templates</span></a>
     <a class="nav-item" href="#workflows" data-view="workflows" title="Workflows"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg><span>Workflows</span></a>
@@ -73,6 +76,7 @@
   <div id="offline" role="alert" hidden>Can’t reach LoopForge. Showing the last update. <button class="text-btn" onclick="refresh()">Try again</button></div>
 
   <section class="content hidden" id="view-deliveries"></section>
+  <section class="content hidden" id="view-knowledge"></section>
   <section class="content hidden" id="view-projects"></section>
   <section class="content hidden" id="view-templates"></section>
   <section class="content hidden" id="view-executors"></section>
@@ -192,6 +196,7 @@
       <label>Run checks in<select class="select" id="wf-sandbox"><option value="host">Host shell</option><option value="docker">Docker sandbox</option></select></label>
       <label>Timeout (s)<input class="input" id="wf-timeout" type="number" min="1"></label>
     </div>
+    <div id="wf-knowledge" hidden></div>
     <details class="wf-include"><summary>Include untracked files</summary>
       <label>One repository-relative path per line<textarea class="input" id="wf-files" rows="2" placeholder="src/new_file.py"></textarea></label>
     </details>
@@ -276,12 +281,14 @@
 <script src="/assets/lifecycle.js"></script>
 <script src="/assets/composer.js"></script>
 <script src="/assets/dag.js"></script>
+<script src="/assets/knowledge-picker.js"></script>
 <script src="/assets/workflows.js"></script>
 <script src="/assets/home.js"></script>
 <script src="/assets/templates.js"></script>
 <script src="/assets/projects.js"></script>
 <script src="/assets/executors.js"></script>
 <script src="/assets/deliveries.js"></script>
+<script src="/assets/knowledge.js"></script>
 <script src="/assets/access.js"></script>
 <script>boot()</script>
 </body>

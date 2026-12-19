@@ -267,6 +267,16 @@ function drawTaskDelivery(entry) {
   if (attach) attach.onclick = () => window.deliveryDesk.attachTask(entry.loop);
 }
 
+function runKnowledge(loop) {
+  const entries = loop.config.metadata.knowledge;
+  if (loop.web_kind!=='workflow' || !entries?.length) return '';
+  return `<details class="run-records run-knowledge"><summary>${t('本次引用的项目知识','Project references')} · ${entries.length}</summary>
+    <p>${t('这里保留运行时的版本。打开知识条目可核对最新内容和来源。','These versions were selected at launch. Open an entry to check its current text and source.')}</p>
+    ${entries.map(item=>`<article><a href="#knowledge/${encodeURIComponent(item.id)}">
+      ${icon('knowledge')}${esc(item.title)} · v${esc(item.version)}${icon('arrow')}</a><p>${esc(item.content)}</p></article>`).join('')}
+  </details>`;
+}
+
 function renderDetail(loop) {
   const demo = loop.web_kind === 'demo' || (!loop.web_kind && loop.config.llm_model === 'offline');
   const workflow = loop.config.strategy === 'workflow';
@@ -293,6 +303,7 @@ function renderDetail(loop) {
   if (loop.status !== 'failed' && loop.errors.length) {
     html += `<section class="errors"><strong>${t('错误记录','Errors')}</strong>${loop.errors.map(e => '<p>' + esc(e) + '</p>').join('')}</section>`;
   }
+  html += runKnowledge(loop);
   html += window.changesPanel(loop);
   html += recoveryPanel(loop,demo,workflow);
   html += window.timelinePanel(loop);
@@ -465,6 +476,7 @@ function recoveryPanel(loop, demo, workflow) {
     <div id="retry-confirm" hidden>
       ${!demo ? `<p>${t('目标路径','Target')} · <code>${esc(loop.config.target.path)}</code></p>` : ''}
       ${!demo && !restored ? `<p>${t('请确认上次命令已停止。再次执行可能产生副作用，调用模型可能收费。','Verify that previous commands have stopped. Commands may have side effects and model calls may incur charges.')}</p>` : ''}
+      ${loop.web_kind==='workflow' && meta.knowledge?.length ? `<p>${t('重试沿用上方的知识版本，并重新核对有效性。若有变更，请在编辑器重新选择后开始新任务。','Retry rechecks the original knowledge versions. If they changed, select them again in a new workflow.')}</p>` : ''}
       ${commands ? `<p>${t('可能执行的命令','Commands that may run')} · ${checkEnvironment(loop)}</p>
         <pre>${esc(commands)}</pre>` : ''}
       ${pending ? `<details><summary>${t('查看待运行的步骤配置','Review pending step configuration')}</summary>

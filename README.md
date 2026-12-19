@@ -10,7 +10,7 @@
 
 可以先试一次免密钥演示，也可以保留现有 CLI、YAML 和工作流用法。交付单按需使用。项目记录保存在本地，调用模型时会按配置发送目标和相关上下文。详见[产品定位与竞品取舍](docs/product-positioning.zh-CN.md)。
 
-- **上手**　[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [交付单](#按需求跟踪交付) · [快速检查](#python-快速检查) · [AI 编排与模板](#ai-编排与模板) · [AI-DLC 与 ADR](#ai-dlc-与-adr) · [配置执行器](#模型与执行器配置)
+- **上手**　[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [交付单](#按需求跟踪交付) · [项目知识](#项目知识) · [快速检查](#python-快速检查) · [AI 编排与模板](#ai-编排与模板) · [AI-DLC 与 ADR](#ai-dlc-与-adr) · [配置执行器](#模型与执行器配置)
 - **运行**　[创建任务](#在网页上创建任务) · [执行时间线](#执行时间线) · [变更对比与回滚](#变更对比与回滚) · [失败恢复](#从失败步骤重试) · [网页编辑器](#可视化工作流) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作)
 - **参考**　[示例索引](#示例索引) · [MCP Server](#mcp-server) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)
 
@@ -22,6 +22,7 @@
 |---|---|---|
 | 先体验一次失败、审批和复查 | 工作台 **体验审批流程** 或 `loopforge demo` | 只修改临时示例，结束后清理 |
 | 跟踪一项需求的方案、执行和验收 | [交付单](#按需求跟踪交付) | 建单、关联和验收均不写仓库。实施工作流需另行运行和审批写回 |
+| 让下一次工作流用上已确认的项目约定 | [项目知识](#项目知识) | 手动选择引用，条目和历史版本保存在本机工作区 |
 | 查看 Python 版本、语法和文件数 | [Python 快速检查](#python-快速检查) | 在离线 Docker 副本中检查，无需模型，不写回 |
 | 用一句话生成步骤，或者挑一个现成模板 | 工作台 [AI 编排与模板](#ai-编排与模板) | 先预览，再确认运行。有补丁时还要单独批准写回 |
 | 让模型处理一个目标 | 工作台 [新建 AI 任务](#在网页上创建任务) | 默认逐次审批，批准后直接修改目标文件 |
@@ -99,6 +100,20 @@ loopforge demo
 下图展示演练仓库的一次真实回滚。即使此前已验收，通过 LoopForge 撤销同单关联写入后，交付单也会变为 **需复核**。手工修改文件、外部 Git 回退、远程合入和部署状态仍需单独核对。
 
 ![Harbor 演练项目回滚后，交付单保留原验收证据并提示复核](docs/delivery-zh.png)
+
+### 项目知识
+
+例如，旧版客户端仍会上报一个准备停用的名称。把兼容条件、映射方式和删除映射前要核对的数据记下来。下一次编写升级方案时，就可以把这条约定交给模型参考。[项目知识手册](docs/project-knowledge.zh-CN.md) 提供了四条维护实践和一个兼容性示例。
+
+1. **记录经验。** 打开 [项目知识](http://127.0.0.1:8848/#knowledge)，选择项目后新建条目。支持项目约束、架构决策、开发实践和经验教训。标题最多 100 字，正文最多 2,400 字，标签最多 6 个。写清适用条件、原因和例外，便于复用。
+2. **保留来源。** 也可以从已接受的 ADR 或已验收的交付单点「整理为项目知识」。先查看人工评审理由或验收摘要，再提炼和保存。来源绑定对应的提案版本或验收时间。多次从同一来源整理时，可先查看已有条目。
+3. **按需引用。** 在模板预览或工作流编辑器中展开「引用项目知识」，查看正文并勾选同项目的有效条目，每次最多 3 条。默认不勾选。确认运行后，工作流会将所选标题、版本和正文作为参考资料随模型步骤发送。纯命令检查、单任务和生成草稿阶段不使用这些引用。保存通用模板和导出 YAML 时不附加引用。
+4. **核对历史。** 任务详情保留当次选择的版本和原文。在知识详情查看引用记录，可从旧任务跳到版本对照。归档会保留历史并停止新引用。重试失败任务时重新核对原版本，有变动时请打开编辑器重新选择并启动新任务。
+5. **复核变化。** 来源交付单重开或因回滚需要复核时，相关知识也会显示「需复核」。重新验收后，所有者需核对新来源，确认并保存新版本才能恢复引用。手写约定和外部 Git 变更由团队自行维护。
+
+知识保存在本机工作区数据库中。工作区成员可以阅读各项目的知识与历史版本，所有者可维护和引用。项目筛选只改变显示范围。请勿录入密钥及敏感信息。可以按项目、状态、分类、标签和关键词筛选后导出 Markdown，分享前先检查内容，记录中的链接需要访问原工作区。
+
+![在项目知识中查看引用任务，并对照当前版本和历史版本](docs/knowledge-zh.png)
 
 ## Python 快速检查
 
@@ -930,6 +945,9 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `DELETE` | `/api/v1/deliveries/{id}/runs/{loop_id}` | 解除关联，保留任务与代码 |
 | `POST` | `/api/v1/deliveries/{id}/accept` | Owner 按条件顺序提交 `evidence` 数组，每项包含 `loop_id` 与 `note` |
 | `POST` | `/api/v1/deliveries/{id}/reopen` | Owner 提交 `reason` 重新打开，保留历史验收 |
+| `GET` / `POST` | `/api/v1/knowledge` | 按可选参数 `project_id` 查询。Owner 新建传 `project_id`、`kind`（`rule`、`practice`、`lesson`、`decision`）、`title`、`content`、可选 `tags` 字符串数组和 `source` |
+| `GET` | `/api/v1/knowledge/sources?project_id=…` | Owner 查询当前可用来源。绑定时仅传 `type`（`delivery` 或 `adr`）、`id` 和 `revision` 作为 `source` |
+| `GET` / `POST` | `/api/v1/knowledge/{id}` | 详情含 `history`、`usages`。Owner 更新时提交原 `version`、`archived` 布尔值、分类、标题、正文、标签和原来源，省略 `project_id`。版本冲突返回 409 |
 | `GET` | `/api/v1/loops/{id}/delivery` | 查询所属交付单、来源决策及后续任务 |
 | `GET` | `/api/v1/executors` | 执行器、默认模型与密钥来源 |
 | `POST` / `DELETE` | `/api/v1/executors/models` | 添加模型传 JSON 字段 `id`，移除时用查询参数 `id` |
@@ -942,7 +960,7 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `POST` | `/api/v1/workflows/plan` | Owner [从目标生成工作流草稿](#从目标生成工作流草稿)，不启动工作流 |
 | `POST` | `/api/v1/workflows/import` | 解析并验证 `yaml_text` |
 | `POST` | `/api/v1/workflows/validate` | 校验工作流 JSON 并输出 YAML |
-| `POST` | `/api/v1/workflows/run` | 提交 `workflow`、`target` 和可选的 `include`、`resume`。Owner 可另传 `delivery_id`、`source_decision`（含 `loop_id`、`revision`） |
+| `POST` | `/api/v1/workflows/run` | 提交 `workflow`、`target` 和可选的 `include`、`resume`。Owner 可另传 `delivery_id`、`source_decision`（含 `loop_id`、`revision`）、`knowledge_refs`（最多 3 个含 `id`、`version` 的对象） |
 | `POST` | `/api/v1/demo` | 创建免 Key 演示 |
 | `POST` | `/api/v1/loops` | 创建任务 |
 | `POST` | `/api/v1/loops/{id}/review` | 批准或拒绝当前补丁 |

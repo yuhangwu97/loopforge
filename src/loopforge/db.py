@@ -145,6 +145,10 @@ def save_loop(
                 from loopforge.deliveries import register_run
 
                 register_run(conn, state, delivery_id, source_decision)
+            if state.web_kind == "workflow":
+                from loopforge.knowledge import register_context
+
+                register_context(conn, state)
         if state.status in (LoopStatus.DONE, LoopStatus.FAILED, LoopStatus.CANCELLED):
             conn.execute(
                 "UPDATE web_runs SET pid = NULL, interrupted = ? WHERE loop_id = ?",

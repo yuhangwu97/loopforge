@@ -361,6 +361,24 @@ const workflowEditor = (() => {
   const modelOf = step => step.review_model || step.model || spec.agents?.[roleKey(step)]?.model || 'codex';
   const children = step => step.parallel?.flatMap(l=>l.steps) || [...(step.then||[]),...(step.otherwise||[])];
   function walk(steps) { return steps.flatMap(s=>[s,...walk(children(s))]); }
+  // A selection belongs to the current project and draft, never the reusable spec.
+  let projectList = [], picker, pendingKnowledge;
+  function syncKnowledge() {
+    const container = el('knowledge'), target = el('target').value.trim();
+    const project = projectList.find(p=>p.available && p.path===target);
+    const withModels = walk(spec.steps).some(s=>['report','loop','review'].includes(kind(s)));
+    if (!withModels || !project || window.sessionRole!=='owner') {
+      container.hidden = true;
+      picker = null;
+      container.replaceChildren();
+      return;
+    }
+    if (picker?.id===project.id) return;
+    const refs = pendingKnowledge?.target===target ? pendingKnowledge.refs : [];
+    pendingKnowledge = null;
+    container.hidden = false;
+    picker = {id:project.id, ...window.knowledgePicker.mount(container,project,refs)};
+  }
   let dirtyRole = false;
   const canReplaceRole = () => !dirtyRole || confirm(t(
     '放弃当前角色尚未保存的修改？', 'Discard unsaved changes to this role?'
@@ -505,6 +523,7 @@ const workflowEditor = (() => {
   }
   function load(value,undo=false) {
     if (!undo) {
+      picker = pendingKnowledge = null;
       setOrigin();
       history=[]; future=[]; canvasMode=!!value.dag;
     }
@@ -625,6 +644,7 @@ const workflowEditor = (() => {
     });
   }
   function draw() {
+    syncKnowledge();
     environment();
     drawList(true);
     const step = current[selected], type = kind(step);
@@ -868,9 +888,18 @@ const workflowEditor = (() => {
       body.delivery_id = origin.delivery_id;
       body.source_decision = origin.source_decision;
     }
+    syncKnowledge();
+    if (pendingKnowledge?.refs.length) {
+      throw Error(t('尚未核对项目知识，请检查目标项目并刷新。','Verify the target project and refresh before using selected knowledge.'));
+    }
+    if (picker) body.knowledge_refs = picker.refs();
     el('run').disabled = true;
     try {
       const run=await request('workflows/run',body);
+      if (body.knowledge_refs?.length) {
+        picker = null;
+        syncKnowledge();
+      }
       await openTask(run.id);
     } finally {el('run').disabled=false;}
   }
@@ -894,12 +923,16 @@ const workflowEditor = (() => {
   templates.push({version:1,name:'New DAG',timeout:120,dag:{concurrency:3,needs:{Start:[]}},
     steps:[{name:'Start',command:'python --version'}]});
   let connectVersion = 0, needsProject = true;
-  el('target').addEventListener('input', () => { needsProject=false; });
+  el('target').addEventListener('input', () => {
+    needsProject=false;
+    pendingKnowledge=null;
+    syncKnowledge();
+  });
   library(); load(window.projectHealthSpec());
   return {
     hasUnsavedChanges:()=>dirty || dirtyRole || el('code').open,
     saved,
-    openDraft(value,target,context=null) {
+    openDraft(value,target,context=null,refs=[]) {
       if (dirty && !confirm(t('替换编辑器中未保存的工作流？','Replace unsaved workflow edits?'))) return false;
       // Never carry over extra untracked files from an unrelated project.
       el('target').value = target;
@@ -907,6 +940,10 @@ const workflowEditor = (() => {
       document.querySelector('.wf-include').open = false;
       needsProject = !target;
       load(value);
+      if (refs.length) {
+        picker = null;
+        pendingKnowledge = {target,refs};
+      }
       setOrigin(context,target);
       dirty = true;
       canvasMode = Boolean(value.dag) || new Set(value.steps.map(s => s.name)).size === value.steps.length && value.steps.length <= 200;
@@ -934,6 +971,8 @@ const workflowEditor = (() => {
       }
       needsProject = false;
       fillProjects(el('project'), target, projects, window.sessionRole === 'operator');
+      projectList = projects;
+      syncKnowledge();
       modelChoices(config);
       const info = config.runners;
       el('installed').innerHTML=Object.entries(runners).map(([id,label])=>
@@ -949,6 +988,7 @@ const workflowEditor = (() => {
       track(run);
       draw();
       el('target').value=config.target.path;
+      syncKnowledge();
       el('files').value=(config.metadata.include || []).join('\n');
       document.querySelector('.wf-include').open=!!el('files').value;
       switchView('workflows');

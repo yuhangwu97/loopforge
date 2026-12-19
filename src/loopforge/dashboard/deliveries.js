@@ -247,6 +247,7 @@ window.deliveryDesk = (() => {
           <section class="dl-panel dl-next ${verified?'verified':needsReview?'review':''}">
             <small>${verified?t('交付结果','Outcome'):t('下一步','Next step')}</small>
             <h2>${esc(heading)}</h2><p>${esc(note)}</p>${cta}
+            ${verified && isOwner() && available(d.project_id) ? btn('knowledge',t('整理为项目知识','Save to knowledge'),'knowledge') : ''}
             ${!isOwner() && !d.acceptance?`<small>${t('仅所有者可办理验收。','Only the owner can record acceptance.')}</small>`:''}
           </section>
           ${edit?`<section class="dl-panel dl-start"><h2>${t('发起工作流','Start a workflow')}</h2>
@@ -266,6 +267,7 @@ window.deliveryDesk = (() => {
         if (action==='accept') return verify(d);
         if (action==='reopen') return reopen(d);
         if (action==='export') return await exportRecord(d.id,target);
+        if (action==='knowledge') return window.knowledgeDesk.fromSource('delivery',d.id,d.project_path);
         if (target.dataset.unlink) return unlink(d,target.dataset.unlink);
         if (['generate','health','aidlc','adr'].includes(action) && edit) {
           rememberProject(d.project_id);

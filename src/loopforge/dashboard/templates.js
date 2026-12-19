@@ -376,6 +376,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
           <input class="input" name="evaluation" required maxlength="2000" value="${esc(first.evaluation)}"
             placeholder="python benchmark.py"></label><small>${hint}</small>` : ''}
         ${result.template ? `<p class="draft-purpose">${esc(result.goal)}</p>` : ''}
+        ${models.length && owner() && project ? '<div data-knowledge></div>' : ''}
         <h3>${t('执行步骤','Steps')}${spec.dag ? ' · '+t('按依赖并行','Parallel by dependency') : ''}</h3>
         <ol id="draft-steps"></ol>
         ${!models.length ? `<p class="draft-safe">${icon('done')}${t('执行这些步骤无需调用模型。','These steps run without a model.')}</p>` : ''}
@@ -389,12 +390,15 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     const form = dialog.querySelector('form'), steps = dialog.querySelector('ol');
     const note = dialog.querySelector('#draft-note'), submit = dialog.querySelector('#draft-run');
     const edit = dialog.querySelector('#draft-edit');
+    const holder = dialog.querySelector('[data-knowledge]');
+    const knowledge = holder && window.knowledgePicker.mount(holder,project);
     let starting = false, ready = false;
     function showSteps() {
       steps.innerHTML = spec.steps.map(s=>describeStep(s,spec.dag)).join('');
     }
     showSteps();
     form.oninput = e => {
+      if (!['goal','evaluation'].includes(e.target.name)) return;
       e.target.setCustomValidity('');
       first.goal = form.elements.goal.value.trim();
       first.evaluation = spec.steps[1].command = form.elements.evaluation.value.trim();
@@ -422,17 +426,22 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     };
     dialog.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>dialog.close());
     edit.onclick = () => {
-      if (filled() && workflowEditor.openDraft(spec, project?.path || '',context)) dialog.close('editor');
+      try {
+        if (filled() && workflowEditor.openDraft(spec, project?.path || '',context,knowledge?.refs())) dialog.close('editor');
+      } catch (err) { note.className='tpl-error'; note.textContent=err.message; }
     };
     form.onsubmit = async e => {
       e.preventDefault();
       if (starting || !ready || !canStart || !filled()) return;
+      let refs;
+      try { refs = knowledge?.refs(); }
+      catch (err) { note.className='tpl-error'; note.textContent=err.message; return; }
       starting = true;
-      const controls = [...dialog.querySelectorAll('button,input,textarea')];
+      const controls = [...dialog.querySelectorAll('button:enabled,input:enabled,textarea:enabled')];
       controls.forEach(b=>b.disabled=true);
       submit.textContent = t('正在启动…','Starting…');
       try {
-        const run = await post('workflows/run',{target:project.path,workflow:spec,delivery_id:context?.delivery_id},60000);
+        const run = await post('workflows/run',{target:project.path,workflow:spec,delivery_id:context?.delivery_id,knowledge_refs:refs},60000);
         dialog.close('started');
         await openTask(run.id);
       } catch(err) {

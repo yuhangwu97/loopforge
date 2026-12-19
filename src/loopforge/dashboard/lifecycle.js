@@ -182,6 +182,8 @@
         </div><p class="lc-reason"><strong>${t('评审理由','Reason')}</strong> ${esc(decision.reason)}</p>`;
         if (state === 'accepted' && owner && typeof window.openDecisionDraft === 'function') {
           review.insertAdjacentHTML('beforeend',`<button class="btn btn-primary btn-sm" data-draft>${t('基于决策编排实施','Plan implementation')} ${icon('arrow')}</button>`);
+          review.insertAdjacentHTML('beforeend',` <button class="btn btn-secondary btn-sm" data-knowledge>${icon('knowledge')}${t('整理为项目知识','Save to knowledge')}</button>`);
+          find('[data-knowledge]').onclick = () => window.knowledgeDesk.fromSource('adr',loop.id,loop.config.target.path);
           find('[data-draft]').onclick = async event => {
             const button = event.currentTarget;
             button.disabled = true;

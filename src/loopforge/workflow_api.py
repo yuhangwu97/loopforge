@@ -9,7 +9,7 @@ import yaml
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from loopforge.deliveries import DecisionRef
+from loopforge.deliveries import DecisionRef, Id, Input
 from loopforge.llm.providers.cli import COMMANDS, executable
 from loopforge.paths import check_workspace
 from loopforge.planner import PlanRequest, draft
@@ -25,6 +25,11 @@ class ImportSpec(BaseModel):
     yaml_text: str = Field(max_length=262144)
 
 
+class KnowledgeRef(Input):
+    id: Id
+    version: int = Field(ge=1)
+
+
 class RunSpec(BaseModel):
     workflow: Workflow
     target: str = Field(min_length=1)
@@ -32,6 +37,7 @@ class RunSpec(BaseModel):
     resume: str | None = None
     delivery_id: str | None = Field(default=None, min_length=1, max_length=64)
     source_decision: DecisionRef | None = None
+    knowledge_refs: list[KnowledgeRef] = Field(default_factory=list, max_length=3)
 
 
 @router.get("/sandbox")
@@ -74,7 +80,9 @@ async def run(req: RunSpec, request: Request):
     if not req.target.strip():
         raise HTTPException(422, "Choose a Git repository root")
     target = Path(req.target)
-    if (req.delivery_id or req.source_decision) and request.state.member["role"] != "owner":
+    if (req.delivery_id or req.source_decision or req.knowledge_refs) and (
+        request.state.member["role"] != "owner"
+    ):
         raise HTTPException(403, "This action requires the workspace owner.")
     if request.state.member["role"] == "operator":
         spec = req.workflow
@@ -97,6 +105,7 @@ async def run(req: RunSpec, request: Request):
             req.resume,
             tuple(req.include),
             web=True,
+            knowledge_refs=[ref.model_dump() for ref in req.knowledge_refs],
         )
         run_id = get_worker().run_in_process(
             engine, delivery_id=req.delivery_id,

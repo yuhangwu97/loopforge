@@ -42,7 +42,10 @@ def _prepare(previous: LoopState) -> LoopEngine:
         if spec.sandbox != config.constraints.sandbox:
             raise ValueError("The original check environment changed. Start a new workflow.")
         # WorkflowEngine verifies the original repository and complete workflow fingerprint.
-        return WorkflowEngine(spec, target, previous.id, tuple(meta.get("include", [])), web=True)
+        return WorkflowEngine(
+            spec, target, previous.id, tuple(meta.get("include", [])), web=True,
+            knowledge_refs=meta.get("knowledge_refs") if previous.web_kind == "workflow" else None,
+        )
 
     if config.strategy not in BUILTINS or config.llm_model == "offline":
         raise ValueError("Only built-in task strategies support a retry with approval.")
