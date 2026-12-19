@@ -1,0 +1,118 @@
+/* Template center */
+#project-picker { flex-wrap:wrap }
+#project-picker a { margin-left:auto }
+#view-templates .heading { justify-content:space-between; gap:16px; flex-wrap:wrap; margin-bottom:23px }
+.tpl-project,.tpl-options,.tpl-examples,.tpl-filter,.tpl-head,.tpl-foot,.tpl-foot b,.tpl-symbol,
+#tpl-form label,.draft-target,.draft-facts,#draft-steps li>div,.draft-safe { display:flex; align-items:center; gap:9px }
+.tpl-project { color:var(--text-secondary); font-size:13px }
+#tpl-project { width:clamp(150px,17vw,280px); color:var(--text); font-weight:530 }
+#tpl-form { border-radius:17px; border:1px solid #dedcf9; position:relative; isolation:isolate; background:linear-gradient(112deg,#fafaff,#f4f3ff 58%,#eeecff); padding:21px 24px 16px; overflow:hidden }
+#tpl-form::before { content:''; position:absolute; z-index:-1; inset:0; background:radial-gradient(#b5afe7 .85px, transparent .95px) 0 0/13px 13px; mask-image:linear-gradient(110deg,transparent 60%,#0009) }
+#tpl-form label { font-size:17px; font-weight:630; margin-bottom:13px }
+#tpl-form label .i { color:var(--accent); width:21px; height:21px }
+.tpl-compose { border-radius:12px; background:white; border:1px solid #d7d3f0; padding:11px 13px 12px; box-shadow:0 2px 6px #29235408 }
+.tpl-compose:focus-within { border-color:#a09bef; box-shadow:0 0 0 3px #6652df0d }
+#tpl-goal { display:block; width:100%; resize:vertical; padding:2px 4px; border:0; line-height:1.65; min-height:54px; max-height:280px; outline:none }
+#tpl-goal::placeholder { color:#84859c }
+.tpl-options { gap:12px; margin-top:6px }
+.tpl-options select { min-width:0; max-width:35%; height:31px; border:0; border-radius:6px; background:#f5f6fa; font-weight:550; padding:0 7px; cursor:pointer; font-size:12px }
+#tpl-mode { background:#efedff; color:#5248bf }
+#tpl-generate { margin-left:auto }
+.tpl-examples { flex-wrap:wrap; margin-top:13px; font-size:12px; color:var(--text-secondary) }
+.tpl-examples button { border-radius:7px; padding:3px 9px; background:#ffffffc7; border:1px solid #e5e4f5; color:#514c77 }
+.tpl-examples button:hover { color:var(--accent); border-color:#aca6f3 }
+#tpl-privacy { margin-left:auto; font-size:12px }
+#tpl-state,#draft-note:not(:empty),#tpl-warning { margin-top:12px; color:var(--accent); font-size:13px }
+#tpl-state.tpl-error,#draft-note.tpl-error,#tpl-warning { color:var(--red) }
+.tpl-hint { color:var(--text-secondary) }
+.tpl-filter { flex-wrap:wrap; justify-content:space-between; margin:29px 0 17px }
+.tpl-filter>div { display:flex; gap:3px; flex-wrap:wrap }
+.tpl-filter button { border-radius:7px; padding:6px 12px; font-size:13px; color:var(--text-secondary) }
+.tpl-filter button:hover { background:var(--gray-bg) }
+.tpl-filter button[aria-pressed=true] { background:#eeedff; color:var(--accent); font-weight:600 }
+#tpl-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px }
+.tpl-card { display:flex; flex-direction:column; gap:12px; padding:20px; text-align:left; background:#fff; border:1px solid var(--border); border-radius:14px; box-shadow:var(--shadow-sm); min-width:0; --tone:#5849d3; --tile:#eeecff }
+.tpl-card:hover { border-color:#b7b1f2; box-shadow:0 4px 16px #48399f0d }
+.tpl-head { gap:12px; font-size:16px; overflow-wrap:anywhere }
+.tpl-symbol { width:38px; height:38px; border-radius:11px; flex:none; justify-content:center; color:var(--tone); background:var(--tile) }
+.tpl-symbol .i { width:21px; height:21px }
+.tpl-card[data-kind="checkfile"] { --tone:#077e63; --tile:#e3f8ee }
+.tpl-card[data-kind="fix"] { --tone:#b45c11; --tile:#fff1e0 }
+.tpl-card[data-kind="review"] { --tone:#2e63c2; --tile:#e8f1ff }
+.tpl-card[data-kind="optimize"] { --tone:#b5476a; --tile:#ffebf1 }
+.tpl-card[data-kind="projects"] { --tone:#167f94; --tile:#e2f7fa }
+.tpl-explain,.tpl-foot { color:var(--text-secondary); font-size:13px; line-height:1.7 }
+.tpl-explain { flex:1; min-height:3.4em }
+.tpl-foot { border-top:1px solid #eff0f4; width:100%; justify-content:space-between; padding-top:13px; font-size:12px }
+.tpl-foot b { color:var(--accent); font-weight:560; gap:5px; font-size:13px }
+.tpl-foot .i { width:15px }
+.tpl-empty { padding:45px 15px; text-align:center; border:1px dashed var(--border); border-radius:12px; color:var(--text-secondary); grid-column:1/-1 }
+
+/* Explicit preview and confirmation before a template may execute. */
+#draft-preview { margin:auto; width:min(640px,100vw - 24px); border:1px solid var(--border); border-radius:16px; max-height:92dvh; max-width:none; color:var(--text); box-shadow:var(--shadow); overflow-wrap:anywhere }
+#draft-preview::backdrop { background:#17173166 }
+#draft-preview header { position:sticky; top:0; background:white; z-index:1 }
+#draft-preview h2 { margin-top:3px }
+#draft-preview h3 { font-size:14px; font-weight:620; margin:20px 0 9px }
+#draft-preview small { color:var(--text-secondary); font-size:12px }
+#draft-preview header small { color:var(--accent); font-weight:560 }
+#draft-preview .dialog-footer { position:sticky; bottom:0; background:white; padding-block:13px }
+#draft-preview .dialog-footer [data-close] { margin-right:auto }
+.draft-body { padding:18px 22px; font-size:13px }
+.draft-target { gap:13px; background:var(--gray-bg); padding:11px 14px; border-radius:10px }
+.draft-target strong { font-size:14px }
+.draft-target small { display:block; font-family:var(--mono); margin-top:2px }
+.draft-target .i { color:var(--accent); width:22px; height:22px }
+.draft-facts { gap:7px; flex-wrap:wrap; margin:12px 0; font-size:12px }
+.draft-facts span { color:#514c91; background:#f1f0ff; padding:3px 8px; border-radius:6px }
+.draft-body label { display:block; margin-top:14px; font-weight:570 }
+.draft-body .input { display:block; margin:5px 0; width:100%; font-weight:400 }
+.draft-body textarea { height:auto; resize:vertical }
+.draft-body input { font-family:var(--mono) }
+#draft-steps { list-style:none; counter-reset:stages; margin-top:11px }
+#draft-steps li { padding-left:35px; padding-bottom:13px; position:relative; counter-increment:stages }
+#draft-steps li:not(:last-child)::before { content:''; position:absolute; left:11px; top:24px; bottom:0; border-left:1px solid #dcdaf3 }
+#draft-steps li::after { content:counter(stages); position:absolute; left:0; top:0; border-radius:50%; background:#eeedff; color:var(--accent); width:23px; text-align:center; font-weight:600; line-height:23px; font-size:12px }
+#draft-steps li>div { justify-content:space-between; flex-wrap:wrap; min-height:23px }
+#draft-steps pre { white-space:pre-wrap; font-size:12px; padding:7px 10px; color:#373951; border-radius:7px; background:#f7f8fc; margin-top:5px; max-height:130px; overflow:auto }
+#draft-steps p { white-space:pre-wrap; margin:5px 0; color:var(--text-secondary) }
+#draft-steps span { color:var(--text-secondary); font-size:12px }
+.draft-warnings { padding:10px 14px 10px 26px; color:var(--amber); background:var(--amber-bg); line-height:1.7; font-size:12px; border-radius:8px }
+.draft-safe { color:var(--green); font-size:12px }
+@media(max-width:1130px) {
+  #tpl-grid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .launch-inner { max-width:100% }
+  .project-launcher::after { opacity:.35 }
+}
+@media(max-width:760px) {
+  #tpl-form { padding:16px 13px 12px }
+  .tpl-examples { gap:6px }
+  #tpl-grid { gap:12px }
+  #tpl-privacy { width:100% }
+  .tpl-filter { margin:23px 0 12px }
+  .tpl-filter button { padding:6px 8px; font-size:12px }
+  .tpl-card { padding:16px }
+  #tpl-project { width:150px }
+  #tpl-goal { font-size:14px }
+  .tpl-options { gap:5px; flex-wrap:wrap }
+  .tpl-options select { font-size:12px; padding:0 3px; max-width:33% }
+  .tpl-options .btn { font-size:12px; padding:8px 10px }
+  .tpl-options .btn .i { display:none }
+  .draft-body { padding:14px }
+}
+@media(max-width:610px) {
+  #tpl-grid { grid-template-columns:1fr }
+  .tpl-explain { min-height:0 }
+  .tpl-project .i { display:none }
+  #view-templates .heading { gap:8px }
+  #draft-preview .dialog-footer { gap:5px; padding-inline:10px }
+  #draft-preview .dialog-footer .btn { padding:8px; font-size:12px }
+  #draft-preview .dialog-footer .btn .i { display:none }
+  .launch-actions .btn-ghost { flex-basis:auto }
+  .launch-actions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .launch-actions .btn { white-space:normal }
+}
+@media(max-width:370px) {
+  .tpl-options select { flex:1; max-width:48% }
+  #tpl-generate { width:100% }
+}

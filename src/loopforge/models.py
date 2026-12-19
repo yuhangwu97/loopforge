@@ -136,6 +136,20 @@ class RoundResult(BaseModel):
     finished_at: str = ""
 
 
+class TimelineEntry(BaseModel):
+    """A server-recorded action, including its in-flight state."""
+
+    kind: str
+    started_at: str = Field(default_factory=lambda: datetime.now().isoformat())
+    finished_at: str = ""
+    status: str = "running"
+    name: str = ""
+    round_number: int = 0
+    command: str = ""
+    detail: str = ""
+    exit_code: int | None = None
+
+
 class LoopState(BaseModel):
     """Runtime state of a loop, persisted in DB."""
 
@@ -148,6 +162,7 @@ class LoopState(BaseModel):
     total_tokens: int = 0
     pending_review: ReviewRequest | None = None
     # Server-owned fields are deliberately outside the user-supplied LoopConfig.
+    timeline: list[TimelineEntry] = Field(default_factory=list)
     web_kind: str | None = None
     managed: bool = False
     interrupted: bool = False
@@ -183,6 +198,7 @@ class LoopSummary(BaseModel):
     web_kind: str | None = None
     step_count: int = 0
     completed_steps: int = 0
+    rolled_back_to: int | None = None
     retried_as: str | None = None
     interrupted: bool = False
     created_at: str

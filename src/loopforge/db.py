@@ -63,6 +63,11 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_rounds_loop ON rounds(loop_id, round_number);
 
+            CREATE TABLE IF NOT EXISTS loop_timelines (
+                loop_id TEXT PRIMARY KEY,
+                entries_json TEXT NOT NULL
+            );
+
             -- Only in-process web tasks register ownership. No CLI/Celery inference from status.
             CREATE TABLE IF NOT EXISTS web_runs (
                 loop_id TEXT PRIMARY KEY,
@@ -161,6 +166,12 @@ def save_loop(state: LoopState, *, register_web: bool = False):
             ),
         )
 
+        if state.timeline:
+            conn.execute(
+                "INSERT OR REPLACE INTO loop_timelines (loop_id, entries_json) VALUES (?, ?)",
+                (state.id, json.dumps([entry.model_dump() for entry in state.timeline])),
+            )
+
         # Also save individual rounds
         for r in state.rounds:
             conn.execute(
@@ -190,8 +201,10 @@ def load_loop(loop_id: str) -> LoopState | None:
     """Load a loop by ID."""
     with get_conn() as conn:
         row = conn.execute(
-            """SELECT l.*, w.kind, w.interrupted, w.retry_of, child.loop_id AS retried_as
+            """SELECT l.*, w.kind, w.interrupted, w.retry_of, child.loop_id AS retried_as,
+                      t.entries_json
                FROM loops AS l LEFT JOIN web_runs AS w ON w.loop_id = l.id
+               LEFT JOIN loop_timelines AS t ON t.loop_id = l.id
                LEFT JOIN web_runs AS child ON child.retry_of = l.id WHERE l.id = ?""",
             (loop_id,),
         ).fetchone()
@@ -201,6 +214,13 @@ def load_loop(loop_id: str) -> LoopState | None:
         config = LoopConfig.model_validate_json(row["config_json"])
         rounds_data = json.loads(row.get("rounds_json", "[]"))
         errors = json.loads(row.get("errors_json", "[]"))
+        timeline = json.loads(row["entries_json"] or "[]")
+        if row["interrupted"]:
+            # The last durable checkpoint may predate an abrupt server exit. Its
+            # outstanding actions have no known finish time and are not still live.
+            for entry in timeline:
+                if entry["status"] in ("running", "waiting"):
+                    entry["status"] = "interrupted"
 
         from loopforge.models import RoundResult
 
@@ -217,6 +237,7 @@ def load_loop(loop_id: str) -> LoopState | None:
             current_round=row["current_round"],
             best_score=row["best_score"],
             rounds=rounds,
+            timeline=timeline,
             total_tokens=row["total_tokens"],
             errors=errors,
             created_at=row["created_at"],
@@ -281,6 +302,7 @@ def delete_loop(loop_id: str):
     """Delete a loop and its rounds."""
     with get_conn() as conn:
         conn.execute("DELETE FROM rounds WHERE loop_id = ?", (loop_id,))
+        conn.execute("DELETE FROM loop_timelines WHERE loop_id = ?", (loop_id,))
         conn.execute("DELETE FROM loops WHERE id = ?", (loop_id,))
         conn.execute("DELETE FROM web_runs WHERE loop_id = ?", (loop_id,))
 

@@ -46,7 +46,7 @@ function runInfo(loop, demo, workflow) {
     [t('任务类型','Strategy'), strategyLabel(strategy)],
     ...(!workflow ? [[t('模型','Model'), demo ? t('离线演示','Offline demo') : llm_model],
       [t('审批','Approval'), constraints.require_approval ? t('逐次审批','Each edit') : t('自动执行','Automatic')]]
-      : [[t('审批','Approval'), metadata.workflow?.steps?.every(step=>Object.hasOwn(step,'command')) ? t('仅检查，不写回','Checks only') : t('写入前审批','Before publication')]]),
+      : [[t('审批','Approval'), metadata.workflow?.steps?.every(step=>step.command || step.output) ? t('只读，不写回','Read only') : t('写入前审批','Before publication')]]),
     [t('检查环境','Checks'), checkEnvironment(loop)],
     ...(workflow ? [
       [t('完成步骤','Completed steps'), `${metadata.completed}/${metadata.step_count}`],
@@ -241,7 +241,9 @@ function renderDetail(loop) {
   if (loop.status !== 'failed' && loop.errors.length) {
     html += `<section class="errors"><strong>${t('错误记录','Errors')}</strong>${loop.errors.map(e => '<p>' + esc(e) + '</p>').join('')}</section>`;
   }
+  html += window.changesPanel(loop);
   html += recoveryPanel(loop,demo,workflow);
+  html += window.timelinePanel(loop);
   if (workflow) html += workflowPanel(loop);
   if (loop.rounds.length) {
     html += `<details class="run-records"><summary>${t('本次执行记录','Execution log')} · ${loop.rounds.length}</summary>
@@ -250,7 +252,17 @@ function renderDetail(loop) {
     html += `<p class="result">${t('本次没有新的执行记录。','No new execution records for this run.')}</p>`;
   }
   const panel = byId('detail');
+  // Keep expanded log entries and output files open as later steps arrive.
+  const logItems = '.run-records, .run-records details, .workflow-summary:not(.change-set) details';
+  const opened = new Set(Array.from(panel.querySelectorAll(logItems))
+    .filter(d => d.open).map(d => d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, '')));
   panel.innerHTML = html + '</div>' + runInfo(loop,demo,workflow) + '</div>';
+  panel.dataset.review = review?.id || '';
+  for (const d of panel.querySelectorAll(logItems)) {
+    if (opened.has(d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, ''))) d.open = true;
+  }
+  window.bindChanges(loop);
+  window.bindTimeline(loop);
   const download = panel.querySelector('[data-report]');
   if (download) download.onclick = () => workflowEditor.download(loop.id,Number(download.dataset.report));
   panel.querySelectorAll('[data-workflow]').forEach(b => {
@@ -319,7 +331,12 @@ async function showDetail(id) {
     const loop = await api('loops/' + id);
     if (version !== detailVersion || selectedId !== id) return;
     const revision = t('中','en') + window.sessionRole + JSON.stringify(loop);
-    if (revision === lastDetail) return;
+    if (revision === lastDetail) {
+      if (panel.querySelector('[data-since]')) window.bindTimeline(loop);
+      return;
+    }
+    if (loop.pending_review?.id && panel.dataset.review === loop.pending_review.id &&
+        panel.querySelector('#rework-form:not([hidden])')) return;
     renderDetail(loop);
     lastDetail = revision;
   } catch (error) {

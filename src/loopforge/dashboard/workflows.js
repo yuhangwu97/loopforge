@@ -1,6 +1,6 @@
 // A fresh specification for each caller. Editing a canvas never changes quick checks.
 window.projectHealthSpec = () => ({
-  version:1, name:'Project health', timeout:120,
+  version:1, name:'Project health', timeout:120, sandbox:true,
   dag:{
     concurrency:3,
     needs:{Workspace:[], Syntax:['Workspace'], Inventory:['Workspace'], Summary:['Syntax','Inventory']}
@@ -866,6 +866,21 @@ const workflowEditor = (() => {
   library(); load(window.projectHealthSpec());
   return {
     hasUnsavedChanges:()=>dirty || dirtyRole || el('code').open,
+    saved,
+    openDraft(value,target) {
+      if (dirty && !confirm(t('替换编辑器中未保存的工作流？','Replace unsaved workflow edits?'))) return false;
+      // Never carry over extra untracked files from an unrelated project.
+      el('target').value = target;
+      el('files').value = '';
+      document.querySelector('.wf-include').open = false;
+      needsProject = !target;
+      load(value);
+      dirty = true;
+      canvasMode = Boolean(value.dag) || new Set(value.steps.map(s => s.name)).size === value.steps.length && value.steps.length <= 200;
+      switchView('workflows');
+      draw();
+      return true;
+    },
     roles:()=>{
       if (!dirtyRole) editRole(Object.keys(spec.agents)[0]||'developer');
       api('executors').then(modelChoices).catch(e => toast(e.message, 'error'));

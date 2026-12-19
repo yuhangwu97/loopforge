@@ -33,4 +33,5 @@
   <symbol id="signout" viewBox="0 0 24 24"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5m6-14 5 5-5 5m5-5H9"/></symbol>
   <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M6 8.5v7M18 8.5q0 5-5 5H9q-3 0-3 3"/></symbol>
   <symbol id="checkfile" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5zm9 0v6h5M8.5 14l2.5 2.5 5-5"/></symbol>
+  <symbol id="templates" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/><path d="M17.5 3v7M14 6.5h7"/></symbol>
 </svg>

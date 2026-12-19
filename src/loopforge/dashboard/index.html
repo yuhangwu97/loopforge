@@ -14,6 +14,9 @@
 <link rel="stylesheet" href="/assets/recovery.css">
 <link rel="stylesheet" href="/assets/access.css">
 <link rel="stylesheet" href="/assets/home.css">
+<link rel="stylesheet" href="/assets/templates.css">
+<link rel="stylesheet" href="/assets/timeline.css">
+<link rel="stylesheet" href="/assets/changes.css">
 </head>
 <body>
 <form id="signin" hidden>
@@ -36,6 +39,7 @@
     <p class="eyebrow">Workspace</p>
     <a class="nav-item" href="#tasks" data-view="tasks" title="Tasks"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#tasks"/></svg><span>Tasks</span><small id="task-count" hidden></small></a>
     <a class="nav-item" href="#projects" data-view="projects" title="Projects"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#projects"/></svg><span>Projects</span></a>
+    <a class="nav-item" href="#templates" data-view="templates" title="Templates"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#templates"/></svg><span>Templates</span></a>
     <a class="nav-item" href="#workflows" data-view="workflows" title="Workflows"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg><span>Workflows</span></a>
     <a class="nav-item" href="#agents" data-view="agents" title="Agents"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#agents"/></svg><span>Agents</span></a>
     <a class="nav-item" href="#strategies" data-view="strategies" title="Strategies"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#strategies"/></svg><span>Strategies</span></a>
@@ -66,6 +70,7 @@
   <div id="offline" role="alert" hidden>Can’t reach LoopForge. Showing the last update. <button class="text-btn" onclick="refresh()">Try again</button></div>
 
   <section class="content hidden" id="view-projects"></section>
+  <section class="content hidden" id="view-templates"></section>
   <section class="content hidden" id="view-executors"></section>
   <section class="content hidden" id="view-access">
     <div class="heading"><div><h1>Workspace access</h1><p>All members can read this workspace’s projects, run history, artifacts and diffs.</p></div></div>
@@ -171,7 +176,8 @@
   </div>
   <section id="view-workflows" class="hidden">
     <p id="operator-rules">Operators can run Docker Check steps on registered projects only. Use up to 20 steps and 300 seconds per step.</p>
-    <div id="project-picker"><label for="wf-project">Saved project</label><select id="wf-project" class="select" aria-label="Saved project"></select></div>
+    <div id="project-picker"><label for="wf-project">Saved project</label><select id="wf-project" class="select" aria-label="Saved project"></select>
+      <a class="text-btn" href="#templates"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#templates"/></svg>Templates</a></div>
     <div class="wf-settings">
       <label>Workflow name<input class="input" id="wf-name" maxlength="150"></label>
       <label>Git repository root<input class="input" id="wf-target" placeholder="/path/to/project"></label>
@@ -257,10 +263,13 @@
 <script src="/assets/i18n.js"></script>
 <script src="/assets/dashboard.js"></script>
 <script src="/assets/detail.js"></script>
+<script src="/assets/timeline.js"></script>
+<script src="/assets/changes.js"></script>
 <script src="/assets/composer.js"></script>
 <script src="/assets/dag.js"></script>
 <script src="/assets/workflows.js"></script>
 <script src="/assets/home.js"></script>
+<script src="/assets/templates.js"></script>
 <script src="/assets/projects.js"></script>
 <script src="/assets/executors.js"></script>
 <script src="/assets/access.js"></script>

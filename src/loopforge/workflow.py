@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from loopforge import db
+from loopforge import db, timeline
 from loopforge.artifacts import Artifacts, validate_path
 from loopforge.context import source_context
 from loopforge.dag import DAG
@@ -322,7 +322,10 @@ async def _review(model, record: RoundResult, diff: str, instructions, inputs):
         raise ReviewRejected(verdict.reason)
 
 
-async def _step(spec: Workflow, step, root: Path, workspace: Workspace, records: list[RoundResult]):
+async def _step(
+    spec: Workflow, step, root: Path, workspace: Workspace, records: list[RoundResult],
+    state: LoopState,
+):
     target = TargetSpec(path=str(root))
     constraints = Constraints(timeout_per_round=spec.timeout, sandbox=spec.sandbox)
     assets = workspace.artifacts
@@ -354,6 +357,8 @@ async def _step(spec: Workflow, step, root: Path, workspace: Workspace, records:
                 constraints=constraints,
             )
         )
+        # Nested agent rounds belong to the enclosing run, including in parallel lanes.
+        child.timeline = state.timeline
         engine = LoopEngine(child)
         engine.on_keep = workspace.retain
         try:
@@ -429,11 +434,11 @@ async def _step(spec: Workflow, step, root: Path, workspace: Workspace, records:
         record.finished_at = datetime.now().isoformat()
 
 
-async def _sequence(spec, steps, workspace, patches, records, prefix):
+async def _sequence(spec, steps, workspace, patches, records, prefix, state):
     for child in steps:
         start = len(records)
         try:
-            await _dispatch(spec, child, workspace, patches, records)
+            await _dispatch(spec, child, workspace, patches, records, state, prefix)
         except Exception as exc:
             raise RuntimeError(f"{prefix} / {child.name}: {exc}") from exc
         finally:
@@ -442,7 +447,7 @@ async def _sequence(spec, steps, workspace, patches, records, prefix):
         patches = list(workspace.patches)
 
 
-async def _parallel(spec, step, workspace, patches, records):
+async def _parallel(spec, step, workspace, patches, records, state):
     limit = asyncio.Semaphore(step.concurrency)
     lanes = [(lane, workspace.fork(), []) for lane in step.parallel]
 
@@ -453,7 +458,7 @@ async def _parallel(spec, step, workspace, patches, records):
             if failed.is_set():
                 return
             try:
-                await _sequence(spec, lane.steps, fork, patches, log, lane.name)
+                await _sequence(spec, lane.steps, fork, patches, log, lane.name, state)
             except (Exception, asyncio.CancelledError):
                 failed.set()
                 raise
@@ -484,21 +489,40 @@ async def _parallel(spec, step, workspace, patches, records):
             merged.append(patch)
     if step.verify:
         verify = CheckStep(name="Check", command=step.verify)
-        await _sequence(spec, [verify], workspace, merged, records, "Verify merge")
+        await _sequence(spec, [verify], workspace, merged, records, "Verify merge", state)
     else:
         # Check-only lanes have no edits. Restore the common base for subsequent steps.
         with workspace.stage(merged):
             pass
 
 
-async def _dispatch(spec, step, workspace, patches, records):
-    if isinstance(step, ParallelStep):
-        await _parallel(spec, step, workspace, patches, records)
-        return
-    with workspace.stage(patches) as root:
-        route = await _step(spec, step, root, workspace, records)
-    if isinstance(step, BranchStep):
-        await _sequence(spec, getattr(step, route), workspace, patches, records, route)
+async def _dispatch(spec, step, workspace, patches, records, state, prefix=""):
+    name = f"{prefix} / {step.name}" if prefix else step.name
+    kind = {
+        CheckStep: "check", BranchStep: "branch", ParallelStep: "parallel",
+        LoopStep: "agent", ReportStep: "report", ReviewStep: "review",
+    }[type(step)]
+    command = getattr(step, "command", "") or getattr(step, "condition", "")
+    with timeline.phase(state, kind, name=name, command=command) as event:
+        if isinstance(step, ParallelStep):
+            await _parallel(spec, step, workspace, patches, records, state)
+            return
+        start = len(records)
+        try:
+            with workspace.stage(patches) as root:
+                route = await _step(spec, step, root, workspace, records, state)
+        finally:
+            if start < len(records):
+                event.exit_code = records[-1].exit_code
+        if isinstance(step, BranchStep):
+            event.detail = route
+            await _sequence(spec, getattr(step, route), workspace, patches, records, route, state)
+        elif isinstance(step, CheckStep):
+            event.detail = ", ".join(step.outputs)
+        elif isinstance(step, ReportStep):
+            event.detail = step.output
+        elif isinstance(step, ReviewStep):
+            event.detail = records[-1].evaluation_output[:1000]
 
 
 def _fingerprint_payload(spec: Workflow):
@@ -664,7 +688,10 @@ class WorkflowEngine(LoopEngine):
             key: item for key, item in data["artifacts"].items() if item["index"] in keep
         }
         data["completed"] = target
-        self.report(f"Rework {len(data['reworks'])}/{rule.max_attempts} → {rule.target}: {reason}")
+        with timeline.phase(self.state, "rework", name=rule.target, detail=reason):
+            self.report(
+                f"Rework {len(data['reworks'])}/{rule.max_attempts} → {rule.target}: {reason}"
+            )
         return target
 
     async def _run_step(self, n, patches):
@@ -694,7 +721,7 @@ class WorkflowEngine(LoopEngine):
         workspace.feedback = last["reason"] if last and last["target"] == step.name else ""
         records = []
         try:
-            await _dispatch(spec, step, workspace, patches, records)
+            await _dispatch(spec, step, workspace, patches, records, state)
             if workspace.feedback and (not workspace.diff() or workspace.diff() == last["diff"]):
                 data["blocked"] = True
                 raise RuntimeError("Rework did not produce a revised patch")
@@ -805,7 +832,9 @@ class WorkflowEngine(LoopEngine):
                 diff = workspace.diff()
                 if not diff:
                     break
-                approved = await self._approve(diff)
+                with timeline.phase(state, "approval") as event:
+                    approved = await self._approve(diff)
+                    timeline.reviewed(event, approved, self._cancel_event.is_set())
                 if not approved or self._cancel_event.is_set():
                     state.status = LoopStatus.CANCELLED
                     return state
@@ -814,7 +843,8 @@ class WorkflowEngine(LoopEngine):
                     continue
                 if approved is not True:
                     raise RuntimeError("Invalid approval")
-                workspace.publish()
+                with timeline.phase(state, "publish"):
+                    workspace.publish(state)
                 data["published"] = True
                 break
             state.status = LoopStatus.DONE

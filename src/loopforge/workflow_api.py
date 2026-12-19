@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from loopforge.llm.providers.cli import COMMANDS, executable
 from loopforge.paths import check_workspace
+from loopforge.planner import PlanRequest, draft
 from loopforge.projects import require_project_target
 from loopforge.sandbox import sandbox_status
 from loopforge.worker import get_worker
@@ -57,6 +58,12 @@ async def validate(workflow: Workflow):
             sort_keys=False,
         )
     }
+
+
+@router.post("/plan")
+async def plan(req: PlanRequest):
+    """Build an owner-only draft. Starting it is a separate, explicit request."""
+    return await draft(req)
 
 
 @router.post("/run", status_code=201)

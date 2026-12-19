@@ -7,6 +7,7 @@ import os
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
+from loopforge import timeline
 from loopforge.llm.client import get_llm
 from loopforge.models import (
     Decision,
@@ -106,7 +107,8 @@ class LoopEngine:
             while state.current_round < cfg.constraints.max_rounds:
                 if not self._pause_event.is_set():
                     state.status = LoopStatus.PAUSED
-                await self._pause_event.wait()
+                    with timeline.phase(state, "pause"):
+                        await self._pause_event.wait()
                 if self._cancel_event.is_set():
                     state.status = LoopStatus.CANCELLED
                     break
@@ -192,13 +194,16 @@ class LoopEngine:
         state = self.state
         cfg = state.config
         number = state.current_round
-        plan = await strategy.plan(state)
+        builtin = isinstance(strategy, EditStrategy)
+        command = cfg.constraints.evaluation if builtin else ""
+        with timeline.phase(state, "plan", command=command) as entry:
+            plan = await strategy.plan(state)
+            entry.detail = plan.goal[:1000]
         record.plan = "\n".join([plan.goal, *(f"- {s}" for s in plan.steps)])
         await self._emit("plan", {"round": number, "goal": plan.goal, "steps": plan.steps})
         if self._cancel_event.is_set():
             return
 
-        builtin = isinstance(strategy, EditStrategy)
         if builtin:
             record.baseline_output = strategy.baseline.output[:5000]
             record.baseline_exit_code = strategy.baseline.code
@@ -214,11 +219,14 @@ class LoopEngine:
                         baseline_exit_code=record.baseline_exit_code,
                     )
                     try:
-                        if state.managed and self.checkpoint:
-                            # Store evidence without persisting a live, reusable approval ID.
-                            self.checkpoint(state.model_copy(update={"rounds": [*state.rounds, record]}))
-                        await self._emit("approval_required", {"round": number})
-                        approved = await self.reviewer(state.pending_review)
+                        with timeline.phase(state, "approval", name=plan.filepath or "") as event:
+                            if state.managed and self.checkpoint:
+                                # Persist evidence without a reusable approval ID.
+                                snapshot = state.model_copy(update={"rounds": [*state.rounds, record]})
+                                self.checkpoint(snapshot)
+                            await self._emit("approval_required", {"round": number})
+                            approved = await self.reviewer(state.pending_review)
+                            timeline.reviewed(event, approved, self._cancel_event.is_set())
                     finally:
                         state.pending_review = None
                     record.review = "approved" if approved else "rejected"
@@ -234,7 +242,12 @@ class LoopEngine:
 
         state.status = LoopStatus.ACTING
         state.updated_at = datetime.now().isoformat()
-        result = await strategy.act(plan, state)
+        action = "write" if builtin and strategy.edit else "unchanged" if builtin else "act"
+        with timeline.phase(state, action, name=plan.filepath or "") as event:
+            result = await strategy.act(plan, state)
+            if not result.success:
+                event.status = "failed"
+                event.detail = (result.error or "")[:1000]
         record.actions = result.actions
         try:
             await self._emit(
@@ -253,13 +266,19 @@ class LoopEngine:
 
             state.status = LoopStatus.EVALUATING
             state.updated_at = datetime.now().isoformat()
-            evaluation = await strategy.evaluate(result, state)
-            record.score = evaluation.score
-            record.evaluation_output = evaluation.raw_output
-            if builtin:
-                record.exit_code = strategy.verified.code
-                if record.exit_code:
-                    record.score = 0.0
+            verify = builtin and strategy.edit is not None
+            with timeline.phase(
+                state, "verify" if verify else "evaluate", command=command if verify else ""
+            ) as event:
+                evaluation = await strategy.evaluate(result, state)
+                record.score = evaluation.score
+                record.evaluation_output = evaluation.raw_output
+                if builtin:
+                    event.exit_code = record.exit_code = strategy.verified.code
+                    if record.exit_code:
+                        record.score = 0.0
+                        event.status = "failed"
+                        event.detail = evaluation.raw_output[:1000]
 
             state.status = LoopStatus.DECIDING
             state.updated_at = datetime.now().isoformat()
@@ -277,16 +296,19 @@ class LoopEngine:
         except (Exception, asyncio.CancelledError):
             if builtin and strategy.edit:
                 record.decision = Decision.BACKTRACK
-                strategy.edit.write(undo=True)
+                with timeline.phase(state, "backtrack", name=plan.filepath or ""):
+                    strategy.undo(state)
             raise
 
         if record.decision == Decision.BACKTRACK:
             if builtin:
                 if strategy.edit:
-                    strategy.edit.write(undo=True)
+                    with timeline.phase(state, "backtrack", name=plan.filepath or ""):
+                        strategy.undo(state)
                 count = int(strategy.edit is not None)
             else:
-                self._restore_snapshot(snapshot)
+                with timeline.phase(state, "backtrack"):
+                    self._restore_snapshot(snapshot)
                 count = len(snapshot)
             await self._emit("backtrack", {"round": number, "files_restored": count})
 

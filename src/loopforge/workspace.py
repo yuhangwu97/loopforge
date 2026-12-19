@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from pydantic import BaseModel, ConfigDict
 
 from loopforge.artifacts import Artifacts
-from loopforge.models import TargetSpec
+from loopforge.models import LoopState, TargetSpec
 from loopforge.paths import child_env
 from loopforge.strategy.base import ActionPlan
 from loopforge.strategy.edit import Edit
@@ -202,29 +202,8 @@ class Workspace:
         target = TargetSpec(path=str(self.root))
         return "".join(edit.diff(target) for edit in self.changes.values())
 
-    def publish(self):
+    def publish(self, state: LoopState | None = None):
+        from loopforge.changes import apply_edits
+
         self.assert_current()
-        applied = []
-        created = []
-        try:
-            for edit in self.changes.values():
-                if edit.before != edit.after:
-                    parent = edit.path.parent
-                    while not parent.exists():
-                        created.append(parent)
-                        parent = parent.parent
-                    edit.write()
-                    applied.append(edit)
-        except BaseException:
-            conflicts = []
-            for edit in reversed(applied):
-                try:
-                    edit.write(undo=True)
-                except (RuntimeError, OSError) as exc:
-                    conflicts.append(str(exc))
-            for folder in created:
-                if folder.is_dir() and not folder.is_symlink() and not any(folder.iterdir()):
-                    folder.rmdir()
-            if conflicts:
-                raise RuntimeError("Incomplete rollback: " + "; ".join(conflicts))
-            raise
+        apply_edits(state, [e for e in self.changes.values() if e.before != e.after])

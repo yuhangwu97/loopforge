@@ -8,7 +8,9 @@
 
 LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
 
-**[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [快速检查](#python-快速检查) · [配置执行器](#模型与执行器配置) · [创建任务](#在网页上创建任务) · [失败恢复](#从失败步骤重试) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
+- **上手**　[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [快速检查](#python-快速检查) · [AI 编排与模板](#ai-编排与模板) · [配置执行器](#模型与执行器配置)
+- **运行**　[创建任务](#在网页上创建任务) · [执行时间线](#执行时间线) · [变更对比与回滚](#变更对比与回滚) · [失败恢复](#从失败步骤重试) · [网页编辑器](#可视化工作流) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作)
+- **参考**　[示例索引](#示例索引) · [MCP Server](#mcp-server) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)
 
 ## 先选运行方式
 
@@ -18,6 +20,7 @@ LoopForge 把检查命令、代码修改、复查和审批串成可重复执行�
 |---|---|---|
 | 先体验一次失败、审批和复查 | 工作台 **体验审批流程** 或 `loopforge demo` | 只修改临时示例，结束后清理 |
 | 查看 Python 版本、语法和文件数 | [Python 快速检查](#python-快速检查) | 在离线 Docker 副本中检查，无需模型，不写回 |
+| 用一句话生成步骤，或者挑一个现成模板 | 工作台 [AI 编排与模板](#ai-编排与模板) | 先预览，再确认运行。有补丁时还要单独批准写回 |
 | 让模型处理一个目标 | 工作台 [新建 AI 任务](#在网页上创建任务) | 默认逐次审批，批准后直接修改目标文件 |
 | 组合多步检查、修复和评审 | 工作台 [编排工作流](#可视化工作流) 或 `loopforge workflow` | 在副本中运行，有差异时请求最终确认 |
 | 在终端反复跑同一条检查命令 | [`loopforge run --review`](#运行自己的项目) | 每轮批准后直接写入，省略 `--review` 时自动写入 |
@@ -63,7 +66,7 @@ loopforge demo
 
 | 角色 | 可执行的操作 |
 |---|---|
-| 所有者（Owner） | 管理项目、执行器与成员，发起单任务或工作流，运行可信宿主机命令，审批、控制和重试任务 |
+| 所有者（Owner） | 管理项目、执行器与成员，生成草稿，发起单任务或工作流，运行可信宿主机命令，审批、控制、重试任务和回滚已记录的变更 |
 | 操作员（Operator） | 在已登记且可用的项目根目录运行 Docker 工作流，仅限 Check，最多 20 步，每步超时最多 300 秒。禁止宿主机命令、额外文件、模型、返工、重试及写回 |
 | 查看者（Viewer） | 查看项目和运行结果，可导入、校验工作流，不能发起运行、修改服务配置或审批 |
 
@@ -88,6 +91,34 @@ loopforge demo
 
 快速检查使用独立的固定命令，工作流编辑器中的改动不会影响它。它只在离线 Docker 副本里检查 Git 已跟踪的文件，不运行测试、不调用模型、不写回项目。四步完成仅表示命令成功，不能据此判断项目功能和整体质量。
 
+## AI 编排与模板
+
+从侧栏打开 [模板中心](http://127.0.0.1:8848/#templates)，或以所有者身份在工作台点 **AI 编排与模板**。可以直接选场景，也可以先让系统生成草稿。
+
+![模板中心，输入目标生成工作流草稿，或选择场景模板](docs/templates-zh.png)
+
+### 用一句话编排工作流
+
+1. 所有者在 **目标项目** 选中仓库，输入「检查 Python 语法，统计文件数量，汇总报告」。还没接入项目时也可以先生成草稿。
+2. 选择 **本地规则**，点 **生成草稿**。这个例子按关键词组合检查步骤，生成和执行都不调用模型。要让模型根据目标选择步骤，可改选 **AI 编排** 和[已配置的执行器](#模型与执行器配置)。此时点 **生成草稿** 就会发出模型请求，可能计费。编排阶段只提供目标，不读取仓库。请勿在目标中填写凭据。
+3. 预览项目路径、命令、模型、步骤依赖和写回方式。需要调整时点 **在画布中编辑**。草稿中的编辑步骤默认用 Python 语法检查验收，处理实际缺陷时请换成能复现问题的命令。
+4. 准备好 [Docker 检查沙箱](#docker-检查沙箱)后，在预览中点 **确认运行**，或在编辑器核对后点 **运行工作流**。随后到[执行时间线](#执行时间线)查看进度。工作流在副本中运行，有变更时需要所有者另行 **批准并写入项目**。
+
+**本地规则只保证生成草稿时不调用模型。** 运行修复、重构、实现需求、代码审查或性能分析步骤时，可能向模型发送相关源码或差异并产生费用。编排生成的性能分析只给出建议，要实际改代码、测耗时，请选下面的 **性能优化** 模板。
+
+### 选择场景模板
+
+| 模板 | 运行前核对 | 结果 |
+|---|---|---|
+| Python 项目体检 | Python 文件已纳入 Git | 汇总版本、语法和文件数，无需模型 |
+| 项目文件盘点 | 仓库和目标路径 | 按扩展名统计文件数和字节数，无需模型 |
+| 代码审查 | 模型与审查范围 | 输出只读审查报告，不修改文件 |
+| Bug 修复 | 填入能复现故障的检查命令，失败时应返回非零退出码 | 初检失败才请求模型修复，随后复查 |
+| 性能优化 | 提供输出正数耗时的基准命令，例如输出 `elapsed: 120ms` | 最多尝试 3 轮，目标为耗时减少 10%，最后再次测量 |
+| 实现需求 | 描述预期行为，核对验收命令 | 在副本中生成修改并复查，批准后写回 |
+
+点模板卡片可预览。操作员能对已接入的项目运行 **Python 项目体检** 和 **项目文件盘点**，查看者可预览或打开编辑器。要复用自己的配置，在工作流编辑器点 **保存**，再到 **模板中心 → 我的工作流** 按名称打开。配置只保存在当前浏览器，不保存项目路径或额外文件列表，复用时请重新核对。
+
 ## 模型与执行器配置
 
 所有者打开 [模型与执行器](http://127.0.0.1:8848/#executors)，选择已登录的 Codex 或 Claude Code，或在 Anthropic、OpenAI、DeepSeek 下点 **添加密钥 → 保存密钥**。点 **添加模型** 可登记具体的模型 ID。**设为默认** 用于未指定模型的新任务和工作流步骤。显式指定的模型和角色配置继续生效。点 **恢复环境默认值** 可撤销默认模型设置。
@@ -105,6 +136,22 @@ loopforge demo
 在 **任务记录** 按 `/` 搜索名称、项目、ID 或最近动作，按任务类型和状态筛选。点 **待审批 → 查看差异**，核对目标路径、改动和命令后选择 **批准并复查** 或 **拒绝并停止**。终端发起的审批请回原终端处理。切换工作台上的项目不会筛掉其他项目的历史记录。
 
 ![Codex 修复的审批页，核对检查结果和建议改动后再决定是否写入](docs/codex-review.png)
+
+## 执行时间线
+
+在 **工作台 → 任务记录** 点开任务。**执行时间线** 自动刷新当前步骤、轮次、状态和耗时。展开一条记录可查看当时的命令、退出码或失败原因。记录较多时点 **展开早期记录**。旧任务没有逐项时间戳时，页面仅展示已保存的轮次信息。
+
+遇到 **待审批** 时，先检查差异、目标路径和批准后的操作。工作流里的 **修改工作副本** 只影响副本，**写入原项目** 才会修改目标仓库。任务失败后先确认已保留的改动，再决定[重试](#从失败步骤重试)或回滚。
+
+## 变更对比与回滚
+
+适用于 Web 服务进程执行的内置单任务和已写回的工作流。任务结束后，即使最终失败或取消，也可以查看实际保留的写入记录。
+
+1. 打开任务详情的 **变更对比**，逐项核对文件路径和差异。**对比版本** 默认选 **任务开始前**。单任务若保留了多轮写入，也能选择回到某一轮之后。工作流只在最后一次性写回，因此只能整体撤销。
+2. 所有者点 **回滚变更**，检查目标目录、恢复和删除的文件数。确认无误再点 **确认回滚**。系统恢复所选版本的文件内容，删除该版本之后由任务新增的文件。每个任务只能成功回滚一次，包括只撤销后几轮的情况。
+3. 若文件、路径或相关 Git 状态已变化，系统会阻止整批回滚。先保留后续修改，核对标记的文件，再点 **重新核对**。已回滚的任务会显示恢复版本和时间。
+
+回滚不改 Git 暂存区和提交历史，不能撤销检查命令额外创建的文件、网络请求等副作用。演示、直接从 CLI 或 Celery 执行的任务、未保存快照的历史记录无法通过此入口恢复。恢复所需的写入前后文件版本保存在服务端私有目录 `LOOPFORGE_HOME` 下，按工作区数据库路径隔离。删除任务会同时删除恢复所需的记录。
 
 ## 示例索引
 
@@ -610,13 +657,15 @@ loopforge workflow examples/parallel-repair.yaml --target "$PROJECT" --resume "$
 | Evaluate | 有修改时复查，计算得分并比较基线 | 修改后的输出、退出码和评分 |
 | Decide | 达标后结束，未达标时继续、回滚或因耗尽轮数失败 | 本轮决策、累计 token 和错误记录 |
 
-单任务的回滚范围是本轮修改的文件。检查由通过变成失败、复查异常、性能或复杂度退步、策略要求回滚时，恢复原始字节或移除本轮新文件。如果文件在此期间又被改动，会报告冲突。检查命令本身产生的其他文件或外部副作用不在回滚范围内。
+单任务执行中的自动回退只影响本轮修改的文件。检查由通过变成失败、复查异常、性能或复杂度退步、策略要求回滚时，恢复原始字节或移除本轮新文件。如果文件在此期间又被改动，会报告冲突。检查命令本身产生的其他文件或外部副作用不在回滚范围内。任务结束后主动撤销已保留的写入，请看[变更对比与回滚](#变更对比与回滚)。
 
 ## 架构
 
 | 模块 | 负责的工作 | 代码入口 |
 |---|---|---|
 | CLI 和 Dashboard | 接收任务、展示结果、收集审批 | [main.py](src/loopforge/main.py)、[dashboard/](src/loopforge/dashboard/) |
+| 工作流草稿 | 将用户目标拆成受支持的步骤，构建并校验工作流 | [planner.py](src/loopforge/planner.py)、[workflow_api.py](src/loopforge/workflow_api.py) |
+| 时间线与变更记录 | 跟踪动作、核对文件版本并按需回滚 | [timeline.py](src/loopforge/timeline.py)、[changes.py](src/loopforge/changes.py) |
 | WorkflowEngine | 校验步骤、选择分支、调度通道、合并和续跑 | [workflow.py](src/loopforge/workflow.py) |
 | Workspace | 复制 Git 文件、重放补丁、核对原始内容、写回 | [workspace.py](src/loopforge/workspace.py) |
 | LoopEngine 和策略 | 管理每轮检查、修改、得分和回滚 | [engine.py](src/loopforge/engine.py)、[strategy/](src/loopforge/strategy/) |
@@ -633,7 +682,8 @@ loopforge serve --host 127.0.0.1 --port 8848
 
 在另一个终端激活相同环境，并设置同一个 `LOOPFORGE_DB` 绝对路径。服务启动后可打开 [Dashboard](http://127.0.0.1:8848)、[交互式 API 文档](http://127.0.0.1:8848/docs) 或 [健康检查](http://127.0.0.1:8848/health)。
 
-- SQLite 持久化任务、每轮差异、检查输出片段、token 和失败续跑需要的补丁。内置检查结果通常只保留前 5,000 个字符。数据库可能含有源码和命令输出，请妥善保管。
+- SQLite 持久化任务、执行时间线、每轮差异、检查输出片段、token 和失败续跑需要的补丁。内置检查结果通常只保留前 5,000 个字符。数据库可能含有源码和命令输出，请妥善保管。
+- Web 任务写入前后的文件正文单独保存在私有目录 `LOOPFORGE_HOME`（默认 `~/.config/loopforge`）下的 `changes-*.sqlite`。记录按任务数据库的绝对路径区分。请保护这份含源码的文件和备份，恢复服务时保持相同的私有目录和任务数据库路径。
 - 默认本机使用 asyncio。服务检测到可用 Redis 时，普通免审批后台任务会派发给 Celery。此时还需另开终端启动 `loopforge worker --concurrency 2`，并确保服务与 worker 访问同一个数据库、项目目录和运行环境。
 - 网页工作流、演示和需要审批的任务在 API 进程中运行。工作流的 `concurrency` 控制组内并发，与 Celery worker 的并发数相互独立。
 - 重启后可查看历史记录。POSIX 系统启动服务时会识别本机原服务进程已退出的未完成网页任务，标为 **运行中断**（`status=failed`、`interrupted=true`）。不自动执行命令或批准补丁。按[恢复说明](#从失败步骤重试)确认后再继续。仅凭状态不会判定 CLI 或 Celery 任务中断。
@@ -752,6 +802,22 @@ PY
 
 预期最后一行是 `done 4`，表示四个节点全部通过。HTTP 201 只表示任务已创建。查询详情时，`config.metadata.current_step` 表示当前或最后执行的步骤，`completed` 是已通过的顶层步骤数，`published` 表示补丁是否已写回。纯检查任务成功时 `published` 仍为 `false`。DAG 可能同时有多个节点执行，查看 `config.metadata.nodes` 可按名称获取每个节点的状态。
 
+### 从目标生成工作流草稿
+
+所有者向 `POST /api/v1/workflows/plan` 提交目标。以下请求只生成草稿，不创建任务。
+
+```json
+{
+  "goal": "检查 Python 语法，统计文件数量，汇总报告",
+  "mode": "local",
+  "language": "zh"
+}
+```
+
+- `goal` 必填，最多 2,000 个字符。`mode` 必选 `local` 或 `ai`。`language` 可选 `zh`（默认）或 `en`。可用 `model` 指定执行器目录中的模型 ID，省略时按需采用默认模型。
+- 响应含 `mode`、`model`、编排消耗的 `tokens`、`summary`、`warnings` 和可编辑的 `workflow`。无需模型时 `model` 可为 `null`。AI 请求最多等待 90 秒，超时返回 504，模型请求失败返回 502，目标或生成内容不符合要求时返回 422。失败不会自动切换到本地规则。
+- 服务端用预设命令和产物路径组装步骤，默认 `sandbox=true`、`timeout=120`。请检查 `warnings` 和实际命令。修改后可将 `workflow` 对象直接提交到 `POST /api/v1/workflows/validate`。确认要执行后，再把它与 `target` 一起提交给 `POST /api/v1/workflows/run`。
+
 ### 创建单任务
 
 沿用上例的 Owner 鉴权，向 `POST /api/v1/loops` 传入以下结构。换成实际项目的绝对路径，并确保服务进程能使用选定的 CLI。此例会在每轮实际写入前等待审批。
@@ -788,6 +854,19 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 
 拒绝时传布尔值 `false`。若 `pending_review.can_rework` 为 `true`，传 `{"id":"本次审批 ID","approve":false,"feedback":"补充空输入处理"}` 可以要求返工。意见最多 2,000 个字符。过期或重复提交返回 HTTP 409，此时重新获取任务详情。批准后继续查询任务状态，直到 `done`、`failed` 或 `cancelled`。批准某一轮后可能还会出现新一轮审批。
 
+### 查询时间线与撤销写入
+
+`GET /api/v1/loops/{id}` 的 `timeline` 是按开始顺序记录的动作数组，旧任务可能为空。每项包含 `kind`、`name`、`round_number`、`status`、`started_at`、`finished_at`、`command`、`detail` 和 `exit_code`。未结束时 `finished_at` 为空字符串，没有退出码时 `exit_code` 为 `null`。轮询详情即可获取进度。
+
+1. 支持[变更对比与回滚](#变更对比与回滚)的任务结束后，工作区成员可以请求 `GET /api/v1/loops/{id}/changes?after_round=0`。`0` 表示回到任务开始前。要保留前几轮，从 `rounds` 选择可用轮次，替换 `after_round` 重新读取对应差异。
+2. 核对 `root` 和 `files` 中各项的 `path`、`created`、`diff` 和 `conflict`。仅当 `status=available` 且所有者确认后，向 `POST /api/v1/loops/{id}/rollback` 提交同一次预览返回的 `revision` 和 `after_round`。以下示意回滚整个任务。
+
+```json
+{"revision": "替换为本次预览返回的 revision", "after_round": 0}
+```
+
+成功返回 `status=rolled_back`、恢复版本和 `rolled_at`。任务列表中 `rolled_back_to` 为 `null` 表示未回滚，`0` 表示已全部撤销，正整数表示保留到对应轮次。原任务执行结果不变。预览返回 `empty` 表示无保存记录，`unchanged` 表示与所选版本一致，`conflict` 表示后续改动阻止回滚。任务尚未结束、版本失效、存在冲突或重复回滚时可能返回 409。先重新读取变更和核对磁盘文件，再决定如何处理。
+
 ### 接口速查
 
 | Method | Path | 说明 |
@@ -808,6 +887,7 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `POST` | `/api/v1/loops/preflight` | 请求体同创建任务。返回 `errors`、`warnings` 字符串数组，结构校验失败返回 422。直接调用创建接口不会自动执行预检 |
 | `GET` | `/api/v1/workflows/runners` | 检查是否找到两个 CLI |
 | `GET` | `/api/v1/workflows/sandbox` | 探测 Docker 和本机镜像，不拉取镜像、不启动容器。`status` 为 `ready`、`missing_cli`、`missing_image`、`invalid_image` 或 `unavailable` |
+| `POST` | `/api/v1/workflows/plan` | Owner [从目标生成工作流草稿](#从目标生成工作流草稿)，不启动工作流 |
 | `POST` | `/api/v1/workflows/import` | 解析并验证 `yaml_text` |
 | `POST` | `/api/v1/workflows/validate` | 校验工作流 JSON 并输出 YAML |
 | `POST` | `/api/v1/workflows/run` | 提交 `workflow`、`target` 和可选的 `include`、`resume` |
@@ -815,12 +895,14 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `POST` | `/api/v1/loops` | 创建任务 |
 | `POST` | `/api/v1/loops/{id}/review` | 批准或拒绝当前补丁 |
 | `GET` | `/api/v1/loops` | 任务列表，可传 `?status=failed` 过滤。摘要包含目标路径 `target_path`、沙箱开关 `sandbox`、网页任务类型 `web_kind`、工作流进度 `completed_steps` / `step_count`、重试任务 ID `retried_as` 和中断标记 `interrupted`。`review_available` 表示当前服务持有等待审批的补丁 |
-| `GET` | `/api/v1/loops/{id}` | 任务详情（含每轮记录） |
+| `GET` | `/api/v1/loops/{id}` | 任务详情，含每轮记录和执行时间线 `timeline` |
+| `GET` | `/api/v1/loops/{id}/changes` | 用 `after_round` 选择恢复版本，[核对变更](#查询时间线与撤销写入) |
+| `POST` | `/api/v1/loops/{id}/rollback` | Owner 提交对应预览的 `revision` 和 `after_round` 撤销写入 |
 | `POST` | `/api/v1/loops/{id}/pause` | 请求在下一轮或下一顶层步骤前暂停 |
 | `POST` | `/api/v1/loops/{id}/resume` | 继续当前服务已暂停的任务 |
 | `POST` | `/api/v1/loops/{id}/retry` | Owner 核对后传 `{"confirm":true}`，返回后续任务 `id` 与是否复用 `reused`。详情含 `retry_of`、`retried_as` 关联 |
 | `POST` | `/api/v1/loops/{id}/stop` | 停止 |
-| `DELETE` | `/api/v1/loops/{id}` | 删除 |
+| `DELETE` | `/api/v1/loops/{id}` | 删除任务及其时间线、变更记录，不撤销文件修改 |
 | `GET` | `/api/v1/loops/{id}/events` | Owner 订阅当前服务进程的 SSE 事件流 |
 | `POST` | `/api/v1/webhook/github` | 仅供可信、已鉴权的调用方触发已在本地准备好目录的 PR 任务 |
 | `GET` | `/api/v1/strategies` | 可用策略列表 |
@@ -896,6 +978,9 @@ src/loopforge/
 ├── projects.py          Git 项目登记与 GitHub 浅克隆
 ├── executors.py         模型目录和密钥配置接口
 ├── paths.py             私有配置目录与子进程环境
+├── planner.py           AI 或本地规则生成工作流草稿
+├── timeline.py          记录执行中的步骤和轮次
+├── changes.py           Web 任务写入记录、变更对比和回滚
 ├── recovery.py          失败与中断后的重试
 ├── readiness.py         运行环境检查和单任务预检
 ├── engine.py            核心循环引擎、审批与回滚
@@ -923,6 +1008,9 @@ src/loopforge/
 │   ├── dashboard.css    工作台与任务详情样式
 │   ├── composer.js      新建任务与运行前确认
 │   ├── composer.css     任务表单样式
+│   ├── templates.js     模板中心和工作流草稿预览
+│   ├── timeline.js      执行时间线
+│   ├── changes.js       变更对比与回滚确认
 │   ├── detail.js        审批、差异、每轮记录和重试
 │   ├── dag.js           节点布局、连线、缩放和平移
 │   ├── dag.css          画布和节点样式

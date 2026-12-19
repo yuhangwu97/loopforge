@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from loopforge import __version__
+from loopforge import __version__, changes
 from loopforge.access import init_access, workspace_access
 from loopforge.access import router as auth
 from loopforge.db import delete_loop, init_db, list_loops, load_loop
@@ -66,6 +66,7 @@ app.include_router(auth)
 app.include_router(projects)
 app.include_router(executors)
 app.include_router(recovery)
+app.include_router(changes.router)
 app.include_router(workflows)
 app.mount(
     "/assets",
@@ -151,7 +152,9 @@ async def review_loop(loop_id: str, decision: ReviewDecision) -> dict:
 @app.get("/api/v1/loops")
 async def get_loops(status: str | None = None) -> list[LoopSummary]:
     summaries = []
+    restored = changes.restored_runs()
     for row in list_loops():
+        row["rolled_back_to"] = restored.get(row["id"])
         active = get_worker().active(row["id"])
         if active:
             row.update(
@@ -213,6 +216,7 @@ async def remove_loop(loop_id: str) -> dict:
     if worker.active(loop_id):
         raise HTTPException(409, "Stop the task before deleting it")
     delete_loop(loop_id)
+    changes.discard(loop_id)
     return {"status": "deleted"}
 
 

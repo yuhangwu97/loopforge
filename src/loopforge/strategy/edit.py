@@ -77,7 +77,7 @@ def edit_path(target: TargetSpec, filename: str) -> Path:
         or path == root
         or (source.is_file() and source != path)
         or candidate.is_symlink()
-        or ".git" in path.relative_to(root).parts
+        or any(part.casefold() == ".git" for part in path.relative_to(root).parts)
     ):
         raise ValueError(f"Edit outside target or via symlink: {filename}")
     if path.exists() and not path.is_file():
@@ -120,6 +120,10 @@ class Edit:
     def diff(self, target: TargetSpec) -> str:
         root = Path(target.path).resolve()
         name = self.path.relative_to(root if root.is_dir() else root.parent).as_posix()
+        return self.diff_named(name)
+
+    def diff_named(self, name: str) -> str:
+        """Render a recorded diff even when its original directory has moved."""
         lines = difflib.unified_diff(
             (self.before or b"").decode().splitlines(True),
             self.after.decode().splitlines(True),
@@ -134,12 +138,17 @@ class Edit:
     def write(self, *, undo=False):
         expected, data = (self.after, self.before) if undo else (self.before, self.after)
         p = self.path
-        if (
-            p.resolve() != p
-            or p.is_symlink()
-            or (p.read_bytes() if p.exists() else None) != expected
-        ):
-            raise RuntimeError(f"File changed since preview, refusing to overwrite {p}")
+
+        def verify():
+            if (
+                p.resolve() != p
+                or p.is_symlink()
+                or (p.exists() and not p.is_file())
+                or (p.read_bytes() if p.exists() else None) != expected
+            ):
+                raise RuntimeError(f"File changed since preview, refusing to overwrite {p}")
+
+        verify()
         if data is None:
             p.unlink()
             return
@@ -151,6 +160,8 @@ class Edit:
                 f.close()
                 if expected is not None:
                     tmp.chmod(p.stat().st_mode & 0o777)
+                # A user may have saved the same file while the temporary copy was written.
+                verify()
                 os.replace(tmp, p)
             finally:
                 tmp.unlink(missing_ok=True)
@@ -180,8 +191,11 @@ class EditStrategy(BaseStrategy):
         )
 
     async def _precheck(self, state: LoopState) -> str:
+        from loopforge.timeline import record_baseline
+
         self.edit = self.verified = None
         self.baseline = await check(state)
+        record_baseline(state, self.baseline.code)
         if self.baseline.code in (126, 127):
             raise RuntimeError(
                 f"Could not run check (exit {self.baseline.code}): {self.baseline.output[:500]}"
@@ -202,7 +216,7 @@ class EditStrategy(BaseStrategy):
         if not self.edit:
             return ActionResult(success=True)
         start = time.monotonic()
-        self.edit.write()
+        self._write(state)
         return ActionResult(
             success=True,
             actions=[
@@ -215,6 +229,17 @@ class EditStrategy(BaseStrategy):
                 )
             ],
         )
+
+    def undo(self, state: LoopState):
+        self._write(state, backtrack=True)
+
+    def _write(self, state: LoopState, *, backtrack=False):
+        if state.managed and state.web_kind == "task":
+            from loopforge.changes import apply_edits
+
+            apply_edits(state, [self.edit], backtrack=backtrack)
+        else:
+            self.edit.write(undo=backtrack)
 
     @staticmethod
     def _parse_plan(content: str):

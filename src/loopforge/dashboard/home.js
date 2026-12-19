@@ -64,6 +64,7 @@ function drawLauncher() {
         <code>${esc(current.commit)}</code><span title="${esc(current.path)}">${esc(current.path.split(/[\\/]/).slice(-2).join('/'))}</span>
       </div>
       <div class="launch-actions">${custom}
+        ${owner ? primary('templates',t('AI 编排与模板','AI & templates'),'generate','secondary') : ''}
         ${viewer ? manage : primary('check', t('Python 快速检查','Python quick check'),'checkfile',owner?'secondary':'primary') +
         primary('workflow',t('编排工作流','Build workflow'),'workflows','ghost')}
       </div>
@@ -90,6 +91,7 @@ function drawLauncher() {
       case 'add': projectsPage.add(); break;
       case 'check': quickCheck(current); break;
       case 'custom': openDialog('fix',preferredProject()); break;
+      case 'templates': switchView('templates'); break;
       case 'workflow': openWorkflowProject(preferredProject()); break;
     }
   };

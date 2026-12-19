@@ -25,7 +25,7 @@ const shellLabels = {
   'Choose a key file':'选择密钥文件', 'Access key':'访问密钥','Sign in':'登录',
   'On the server?':'在本机使用？','Run':'在项目目录执行',
   'from the same directory as the server to sign in once. Your local owner file defaults to':'即可登录。所有者密钥默认保存在',
-  'Main navigation':'主导航','Workspace':'工作区','Tasks':'工作台','Projects':'项目','Workflows':'工作流',
+  'Main navigation':'主导航','Workspace':'工作区','Tasks':'工作台','Projects':'项目','Templates':'模板中心','Workflows':'工作流',
   'Agents':'智能体角色','Strategies':'任务类型','Settings':'设置','Executors':'模型与执行器','Access':'成员权限',
   'Environment':'运行环境','Documentation':'使用文档','View server environment':'查看运行环境','Server':'本机服务',
   'Connecting…':'正在连接…','Close navigation':'关闭导航','Toggle navigation':'展开或收起导航',
