@@ -17,7 +17,7 @@ router = APIRouter(prefix="/api/v1/knowledge")
 
 
 class Source(Input):
-    type: Literal["delivery", "adr"]
+    type: Literal["delivery", "adr", "document", "retro"]
     id: Id
     revision: str = Field(min_length=1, max_length=128)
 
@@ -71,6 +71,8 @@ class _Catalog:
         self.conn = conn
         self.projects = {}
         self.sources = {}
+        self.documents = {}
+        self.retros = {}
         self.restored = None
 
     def project(self, project_id):
@@ -94,6 +96,20 @@ class _Catalog:
         return self.sources[cache_key]
 
     def _lookup(self, project, kind, key):
+        pid = project["id"]
+        if kind == "document":
+            from loopforge.knowledge_docs import DocumentCatalog
+
+            if pid not in self.documents:
+                self.documents[pid] = DocumentCatalog(project)
+            return self.documents[pid].lookup(key)
+        if kind == "retro":
+            from loopforge.retrospectives import RetroCatalog
+
+            if pid not in self.retros:
+                self.retros[pid] = RetroCatalog(self.conn, project)
+            draft = self.retros[pid].lookup(key)
+            return draft if draft and not draft["ignored"] else None
         if kind == "delivery":
             if self.restored is None:
                 self.restored = changes.restored_runs()
@@ -238,18 +254,21 @@ def available_sources(project_id: str, request: Request):
         ]
 
 
+def _notes(conn, catalog, project_id):
+    rows = conn.execute(
+        """SELECT * FROM knowledge_versions k WHERE (? IS NULL OR k.project_id=?)
+           AND k.version=(SELECT MAX(v.version) FROM knowledge_versions v WHERE v.id=k.id)
+           ORDER BY k.updated_at DESC""",
+        (project_id, project_id),
+    )
+    return [catalog.current(row) for row in rows]
+
+
 @router.get("")
 def list_notes(project_id: str | None = None):
     with db.get_conn() as conn:
         conn.execute("BEGIN")
-        rows = conn.execute(
-            """SELECT * FROM knowledge_versions k WHERE (? IS NULL OR k.project_id=?)
-               AND k.version=(SELECT MAX(v.version) FROM knowledge_versions v WHERE v.id=k.id)
-               ORDER BY k.updated_at DESC""",
-            (project_id, project_id),
-        )
-        catalog = _Catalog(conn)
-        return [catalog.current(row) for row in rows]
+        return _notes(conn, _Catalog(conn), project_id)
 
 
 @router.get("/{note_id}")
@@ -298,10 +317,21 @@ def _save(conn, owner, data: Note, project_id, prior=None):
             raise HTTPException(409, "Reconnect the original project before editing knowledge.")
         snapshot = None
         if source:
+            # One version chain per document section or retrospective. The write
+            # lock covers both duplicate/concurrency checks and source validation.
+            if not prior and source.type in ("document", "retro") and conn.execute(
+                """SELECT 1 FROM knowledge_versions WHERE project_id=? AND version=1
+                   AND json_extract(source,'$.type')=? AND json_extract(source,'$.id')=?""",
+                (project_id, source.type, source.id),
+            ).fetchone():
+                raise HTTPException(409, "This source already has an entry. Review it instead.")
             found = catalog.source(project, source.type, source.id)
             if not found or found["revision"] != source.revision:
                 raise HTTPException(409, "Verify the latest accepted source before saving.")
             snapshot = {**source.model_dump(), "title": found["title"]}
+            for field in ("path", "commit", "line", "event", "target_type", "target_id"):
+                if field in found:
+                    snapshot[field] = found[field]
 
     note_id = prior["id"] if prior else new_id()
     conn.execute(

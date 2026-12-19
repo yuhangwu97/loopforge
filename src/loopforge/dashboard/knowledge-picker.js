@@ -20,15 +20,44 @@ window.knowledgePicker = (() => {
           placeholder="${t('搜索标题、正文或标签','Search titles, text or tags')}">
         <div class="kp-list"></div><div class="kp-empty" role="status"></div>
       </div>`;
-    container.replaceChildren(panel);
+    const nearby = document.createElement('div');
+    container.replaceChildren(nearby,panel);
     const find = selector => panel.querySelector(selector);
     const count = find('.kp-count'), warning = find('.kp-warning');
     const search = find('input'), list = find('.kp-list'), empty = find('.kp-empty');
     const refresh = find('[data-refresh]');
     let active = new Map(), pending = false, loaded = false;
     const invalid = () => [...selected].filter(([id,version])=>active.get(id)?.version !== version);
+    const advice = window.knowledgeAdvice.mount(nearby,{
+      isSelected:item=>selected.get(item.id)===item.version,
+      async onPick(item) {
+        if (pending) throw Error(t('正在核对版本，请稍后重试。','Checking versions. Try again shortly.'));
+        panel.open = true;
+        if (!loaded) await load();
+        if (!panel.isConnected) return;
+        if (selected.get(item.id)===item.version) {
+          selected.delete(item.id);
+        } else {
+          if (active.get(item.id)?.version!==item.version || selected.has(item.id))
+            throw Error(t('条目已变化，请刷新列表并核对版本。','Entry changed. Refresh the list and check its version.'));
+          if (selected.size>=limit) throw Error(t('最多引用 3 条，请先移除一条。','Remove an entry first. You can include up to 3.'));
+          selected.set(item.id,item.version);
+          search.value='';
+          filter();
+          const row=[...list.children].find(child=>child.dataset.id===item.id);
+          if (row) {
+            row.querySelector('details').open=true;
+            list.prepend(row);
+            list.scrollTop=0;
+            row.scrollIntoView({block:'nearest'});
+          }
+        }
+        selection();
+      }
+    });
 
     function selection() {
+      advice.sync();
       const stale = invalid();
       const titles = [...selected].map(([id,v])=>
         (active.get(id)?.version===v ? active.get(id).title : id)+' · v'+v);
@@ -109,8 +138,9 @@ window.knowledgePicker = (() => {
     if (selected.size) load();
     else selection();
     return {
+      suggest:goal=>advice.update(project.id,goal),
       refs() {
-        if (selected.size && pending) throw Error(t('正在核对项目知识，请稍后再试。','Checking project knowledge. Try again shortly.'));
+        if (pending && (panel.open || selected.size)) throw Error(t('正在核对项目知识，请稍后再试。','Checking project knowledge. Try again shortly.'));
         if (invalid().length || selected.size>limit) {
           panel.open = true;
           throw Error(t('请核对项目知识，移除失效引用后再继续。','Review project knowledge and remove unavailable references first.'));

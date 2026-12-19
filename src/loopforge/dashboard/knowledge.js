@@ -4,6 +4,8 @@ window.knowledgeDesk = (() => {
   const owner = () => window.sessionRole === 'owner';
   const path = id => 'knowledge/' + encodeURIComponent(id);
   const sources = project => api('knowledge/sources?project_id=' + encodeURIComponent(project));
+  const retros = id => api('knowledge/retrospectives' + (id?'?project_id='+encodeURIComponent(id):''));
+  const documents = id => api('knowledge/documents?project_id='+encodeURIComponent(id),{signal:AbortSignal.timeout(30000)});
   const save = (url, body) => api(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   const kinds = {
     rule: [t('项目约束','Rule'),'access','violet'],
@@ -19,11 +21,17 @@ window.knowledgeDesk = (() => {
   const byline = item => esc(item.updated_by==='Local owner'?t('本机所有者','Local owner'):item.updated_by)
     + ' · ' + esc(new Date(item.updated_at).toLocaleString(t('zh-CN','en'),{dateStyle:'medium',timeStyle:'short'}));
   const state = item => `<span class="badge ${states[item.status][1]}">${states[item.status][0]}</span>`;
-  const sourceKind = src => src.type==='adr' ? 'ADR' : t('交付单','Delivery');
-  const sourceUrl = src => (src.type==='adr'?'#tasks/':'#deliveries/') + encodeURIComponent(src.id);
+  const reasons = {
+    failure:t('任务失败','Failed run'), rework:t('返工','Rework'), accepted:t('交付验收','Acceptance')
+  };
+  const sourceUrl = src => (src.type==='adr' || src.target_type==='run' ? '#tasks/' : '#deliveries/')
+    + encodeURIComponent(src.target_id || src.id);
+  const docPath = src => src.path+(src.line?' · L'+src.line:'');
   function label(src) {
     if (!src) return t('手动记录','Manual entry');
-    const kind = sourceKind(src);
+    if (src.type==='document') return docPath(src);
+    if (src.type==='retro') return t('复盘','Retrospective')+' · '+(reasons[src.event] || src.title);
+    const kind = src.type==='adr' ? 'ADR' : t('交付单','Delivery');
     return src.title.startsWith(kind+' · ') ? src.title : kind+' · '+src.title;
   }
   const ref = src => src ? {type:src.type, id:src.id, revision:src.revision} : null;
@@ -33,11 +41,34 @@ window.knowledgeDesk = (() => {
   const kindOptions = options(Object.entries(kinds).map(([key,[text]])=>[key,text]));
   const title = t('项目知识','Project knowledge');
   const back = `<a href="#knowledge" class="text-btn">${icon('back')}${t('知识列表','Knowledge list')}</a>`;
+  const sections = {
+    library:[t('知识库','Library'),t('沉淀团队约定、技术决策和交付经验，运行工作流前按需引用。','Save shared rules, technical decisions and lessons for future workflows.')],
+    retrospectives:[t('复盘草稿','Retrospectives'),t('任务失败、返工或交付验收后自动生成。核对事实并补充经验后再入库。','Drafts appear after failures, rework or acceptance. Verify the facts and add your conclusions before saving.')],
+    documents:[t('仓库文档','Repository docs'),t('从已提交的 Markdown 文档中选取章节，整理成可复用的知识。','Review sections of committed Markdown documents and save the ones you need.')],
+    check:[t('需求核对','Check a goal'),t('输入新需求，查找已有约定和可能的冲突。','Compare a new goal with existing knowledge and check for possible conflicts.')]
+  };
+  const route = name => name==='library' ? '#knowledge' : '#knowledge/'+name;
   let projects=[], items=[], launch=null, generation=0, lastScope;
+  let section='library', advice, scan, docState='', docQuery='', retroState='pending';
+  let checkedGoal;
   let project='', kind='', tag='', query='', status='';
   const usable = () => projects.filter(p=>p.available);
   const current = id => usable().find(p=>p.id===id);
-  const reset = id => {project=id; kind=tag=query=status='';};
+  function reset(id) {
+    if (id!==project) {
+      scan=null;
+      docQuery=docState='';
+      retroState='pending';
+    }
+    project=id;
+    kind=tag=query=status='';
+  }
+
+  function fromRetro(target_type,target_id,projectPath) {
+    if (!owner()) return;
+    launch={target_type,target_id,projectPath,type:'retro'};
+    switchView('knowledge/retrospectives');
+  }
 
   function fromSource(type,id,projectPath) {
     if (!owner()) return;
@@ -47,15 +78,19 @@ window.knowledgeDesk = (() => {
 
   async function load(id) {
     const start = launch, token = ++generation;
+    advice?.destroy?.();
+    advice=null;
     launch=null;
+    const workspace = !id || Object.hasOwn(sections,id);
+    section = workspace && owner() && id ? id : 'library';
     root.onclick=null;
     root.setAttribute('aria-busy','true');
     root.innerHTML=`<p class="dl-muted">${t('正在读取项目知识…','Loading project knowledge…')}</p>`;
     try {
-      const [data,list]=await Promise.all([api(id?path(id):'knowledge'),api('projects?brief=true')]);
+      const [data,list]=await Promise.all([api(workspace?'knowledge':path(id)),api('projects?brief=true')]);
       if (token!==generation || view!=='knowledge') return;
       projects=list;
-      if (id) return detail(data);
+      if (!workspace) return detail(data);
       items=data;
       let saved=homeProjectId;
       if (!saved) {
@@ -64,10 +99,15 @@ window.knowledgeDesk = (() => {
       const scope=homeScope==='all'?'':current(saved)?.id || '';
       if (lastScope!==scope) reset(scope);
       lastScope=scope;
-      const target=start && usable().find(p=>p.path===start.projectPath);
+      const target=start && usable().sort((a,b)=>b.path.length-a.path.length).find(p=>
+        p.path===start.projectPath || start.type==='retro' &&
+        (start.projectPath?.startsWith(p.path+'/') || start.projectPath?.startsWith(p.path+'\\')));
       if (target) reset(target.id);
-      renderList();
-      if (start) {
+      if (['check','documents'].includes(section) && !current(project)) {
+        reset((current(saved) || usable()[0])?.id || '');
+      }
+      renderList(start?.type==='retro'?start:null);
+      if (start && start.type!=='retro') {
         if (!target) return toast(t('请先接入原项目。','Connect the original project first.'),'error');
         const records=await sources(target.id);
         if (token!==generation || view!=='knowledge' || byId('knowledge-dialog')) return;
@@ -82,16 +122,44 @@ window.knowledgeDesk = (() => {
     } finally { if (token===generation) root.removeAttribute('aria-busy'); }
   }
 
-  function renderList() {
-    const names=new Map(projects.map(p=>[p.id,p.name]));
-    for (const item of items) if (!names.has(item.project_id)) names.set(item.project_id,item.project_name+t(' · 已断开',' · disconnected'));
+  function renderList(start=null) {
+    const library=section==='library', single=section==='check'||section==='documents';
+    const names=new Map((library?projects:usable()).map(p=>[p.id,p.name]));
+    if (library) for (const item of items) if (!names.has(item.project_id)) names.set(item.project_id,item.project_name+t(' · 已断开',' · disconnected'));
     if (!names.has(project)) project='';
-    const editable=owner() && usable().length && (!project || current(project));
+    const editable=library && owner() && usable().length && (!project || current(project));
     root.innerHTML=`<div class="heading"><div><h1>${title}</h1>
-      <p>${t('从已接受的 ADR 和已验收的交付单中提炼经验。运行工作流前可按需引用。','Capture lessons from accepted ADRs and deliveries. Select what to share before a workflow runs.')}</p></div>
+      <p>${sections[section][1]}</p></div>
       ${editable?button('collect',t('从记录整理','From a record'),'book')+button('create',t('新建知识','New entry'),'plus','primary'):''}</div>
-      <div class="kb-filters">
-        <select id="kb-project" class="select" aria-label="${t('项目','Project')}">${options([['',t('全部项目','All projects')],...names])}</select>
+      <div class="kb-top">
+        ${owner()?`<nav aria-label="${title}">${Object.entries(sections).map(([key,[name]])=>
+          `<a href="${route(key)}" ${section===key?'aria-current="page"':''}>${name}${key==='retrospectives'?'<span id="kb-inbox" hidden></span>':''}</a>`).join('')}</nav>`:''}
+        ${names.size?`<select id="kb-project" class="select" aria-label="${t('项目','Project')}">${options(single?[...names]:[['',t('全部项目','All projects')],...names])}</select>`:''}
+      </div>
+      <div id="kb-panel"></div>`;
+    const choice=byId('kb-project'), panel=byId('kb-panel');
+    if (choice) {
+      choice.value=project;
+      choice.onchange=e=>{
+        ++generation;
+        root.removeAttribute('aria-busy');
+        advice?.destroy?.();
+        advice=null;
+        reset(e.target.value);
+        renderList();
+        byId('kb-project').focus();
+      };
+    }
+    if (!library && !usable().length) {
+      panel.innerHTML=`<div class="dl-panel dl-empty"><p>${t('请先接入可用的 Git 项目。','Connect an available Git project to get started.')}</p>
+        <a class="btn btn-secondary" href="#projects">${t('接入项目','Connect a project')}</a></div>`;
+      return;
+    }
+    if (owner() && usable().length) loadRetros(panel,start);
+    if (section==='retrospectives') return;
+    if (section==='documents') return renderDocuments(panel);
+    if (section==='check') return renderCheck(panel);
+    panel.innerHTML=`<div class="kb-filters">
         <select id="kb-kind" class="select" aria-label="${t('分类','Category')}"><option value="">${t('全部分类','All categories')}</option>${kindOptions}</select>
         <select id="kb-tag" class="select" aria-label="${t('标签','Tag')}"></select>
         <label class="search">${icon('search')}<input type="search" id="kb-query" placeholder="${t('搜索标题、正文、标签或来源','Search entries, tags or sources')}" aria-label="${t('搜索知识','Search knowledge')}"></label>
@@ -104,11 +172,9 @@ window.knowledgeDesk = (() => {
     const availableTags=[...new Set(items.filter(row=>!project || project===row.project_id).flatMap(row=>row.tags))].sort();
     if (!availableTags.includes(tag)) tag='';
     byId('kb-tag').innerHTML=options([['',t('全部标签','All tags')],...availableTags.map(s=>[s,s])]);
-    byId('kb-project').value=project;
     byId('kb-kind').value=kind;
     byId('kb-tag').value=tag;
     byId('kb-query').value=query;
-    byId('kb-project').onchange=e=>{reset(e.target.value);renderList();byId('kb-project').focus();};
     byId('kb-kind').onchange=e=>{kind=e.target.value; renderRows();};
     byId('kb-tag').onchange=e=>{tag=e.target.value; renderRows();};
     byId('kb-query').oninput=e=>{query=e.target.value; renderRows();};
@@ -132,7 +198,7 @@ window.knowledgeDesk = (() => {
     const terms=query.trim().toLowerCase().split(/\s+/);
     const selected=items.filter(item=>{
       if (project && item.project_id!==project || kind && item.kind!==kind || tag && !item.tags.includes(tag)) return false;
-      const corpus=[item.title,item.content,...item.tags,item.project_name,label(item.source),item.source?.id].join('\n').toLowerCase();
+      const corpus=[item.title,item.content,...item.tags,item.project_name,label(item.source),item.source?.title,item.source?.id].join('\n').toLowerCase();
       return terms.every(term=>corpus.includes(term));
     });
     root.querySelector('.dl-tabs').innerHTML=['',...Object.keys(states)].map(k=>
@@ -168,8 +234,239 @@ window.knowledgeDesk = (() => {
     }).join('');
   }
 
-  const sourceLink = src => `<a href="${sourceUrl(src)}" class="text-btn" target="_blank" rel="noopener noreferrer">${esc(label(src))}${icon('link')}</a>`;
-  const rev = src => src.type==='adr' ? src.revision.slice(0,12) : new Date(src.revision).toLocaleString(t('zh-CN','en'));
+  const sourceLink = src => src.type==='document'
+    ? `<div class="kb-path">${icon('checkfile')}<code>${esc(docPath(src))}</code></div>`
+    : `<a href="${sourceUrl(src)}" class="text-btn" target="_blank" rel="noopener noreferrer">${esc(label(src))}${src.type==='retro'?' · '+esc(src.target_id):''}${icon('link')}</a>`;
+  const rev = src => ['delivery','retro'].includes(src.type) ? new Date(src.revision).toLocaleString(t('zh-CN','en')) : src.revision.slice(0,12);
+  const versionLabel = src => ({
+    document:t('章节版本','Section revision'), adr:t('决策版本','Revision'),
+    delivery:t('原验收时间','Accepted'), retro:t('复盘版本','Draft revision')
+  })[src.type];
+  const sourceVersion = src => `<small title="${esc(src.revision)}">${versionLabel(src)} · ${esc(rev(src))}</small>
+    ${src.commit?`<small title="${esc(src.commit)}">Git · ${esc(src.commit.slice(0,12))}</small>`:''}`;
+  const sourceIndex = type => new Map(items.filter(n=>n.source?.type===type && (!project || n.project_id===project))
+    .map(n=>[n.project_id+'/'+n.source.id,n]));
+  const entryLink = item => `<a class="text-btn" href="#${path(item.id)}">${t('查看知识','View entry')} · v${item.version}${icon('arrow')}</a>`;
+
+  function renderCheck(panel) {
+    panel.innerHTML=`<section class="dl-panel kb-check-goal">
+      <label for="kb-intent">${t('计划做什么','What do you plan to change?')}</label>
+      <textarea id="kb-intent" class="input" rows="4" maxlength="8000" placeholder="${t('例如，移除旧版接口，并删除历史记录中的旧字段。','For example, retire the legacy API and remove old fields from historical records.')}"></textarea>
+      <div class="kb-line"><small>${t('仅在本机核对，不会创建任务或调用模型。','Local check only. No tasks or model calls.')}</small>
+        <div class="kb-plan">
+          ${button('adr',t('起草 ADR','Draft ADR'),'book')}
+          ${button('aidlc',t('AI-DLC 规划','Plan AI-DLC'),'branch')}
+          ${button('check',t('核对需求','Check goal'),'search','primary')}
+        </div></div>
+      <small data-limit hidden>${t('可核对 8,000 字以内的需求。生成规划草稿前请精简至 2,000 字。','Check up to 8,000 characters. Shorten to 2,000 before drafting.')}</small>
+    </section><div id="kb-advice"></div>`;
+    const field=byId('kb-intent'), run=panel.querySelector('[data-kb="check"]');
+    const drafts=panel.querySelectorAll('[data-kb="adr"],[data-kb="aidlc"]');
+    const controller=advice=window.knowledgeAdvice.mount(byId('kb-advice'),{standalone:true});
+    const id=project;
+    if (checkedGoal?.id===id) field.value=checkedGoal.value;
+    field.oninput=()=>{
+      checkedGoal={id,value:field.value};
+      run.disabled=!field.value.trim();
+      const long=field.value.trim().length>2000;
+      panel.querySelector('[data-limit]').hidden=!long;
+      drafts.forEach(b=>b.disabled=long || run.disabled);
+      controller.update(id,field.value);
+    };
+    field.oninput();
+    drafts.forEach(b=>b.onclick=()=>window.templateCenter.openGoal(current(id),field.value.trim(),b.dataset.kb));
+    run.onclick=()=>controller.update(id,field.value,true);
+  }
+
+  // The badge and inbox share one projection, including drafts that changed after capture.
+  async function loadRetros(panel,start) {
+    const inbox=section==='retrospectives';
+    if (inbox) panel.innerHTML=`<p class="dl-muted">${t('正在读取复盘草稿…','Loading drafts…')}</p>`;
+    try {
+      // A file may sit inside multiple registered repositories. Use the original
+      // registration on the run even if a closer project was connected later.
+      const records=await retros(start?'':project);
+      if (!panel.isConnected || view!=='knowledge') return;
+      const match=start && records.find(src=>src.target_type===start.target_type && src.target_id===start.target_id);
+      if (match && current(match.project_id)) {
+        reset(match.project_id);
+        byId('kb-project').value=project;
+      }
+      const index=sourceIndex('retro');
+      const rows=records.filter(src=>!project || src.project_id===project)
+        .map(src=>({src,item:index.get(src.project_id+'/'+src.id)}));
+      const group=({item,src})=>item && (item.archived || item.source.revision===src.revision) ? 'saved' : src.ignored ? 'ignored' : 'pending';
+      const count=rows.filter(row=>group(row)==='pending').length;
+      const badge=byId('kb-inbox');
+      badge.textContent=count;
+      badge.hidden=!count;
+      if (!inbox) return;
+      const chosen=match && rows.find(row=>row.src===match);
+      if (chosen) retroState=group(chosen);
+      renderRetros(panel,rows,group);
+      if (start && !chosen) {
+        const saved=items.find(n=>n.source?.type==='retro' && n.source.target_id===start.target_id && n.source.target_type===start.target_type);
+        if (saved) switchView(path(saved.id));
+        else toast(t('暂无对应复盘，请核对项目和任务状态。','No draft found. Check the project and task status.'));
+      }
+      if (chosen && !byId('knowledge-dialog')) {
+        if (retroState==='saved') switchView(path(chosen.item.id));
+        else if (retroState==='pending') editor(chosen.src.project_id,chosen.item,chosen.src);
+        else toast(t('该草稿已忽略，可在列表中恢复。','Restore this dismissed draft from the list.'));
+      }
+    } catch (err) {
+      if (!panel.isConnected || !inbox) return;
+      panel.innerHTML=`<p class="dl-warning" role="alert">${esc(err.message)} ${button('again',t('重试','Retry'),'refresh','ghost')}</p>`;
+      panel.querySelector('button').onclick=()=>loadRetros(panel,start);
+    }
+  }
+
+  function renderRetros(panel,rows,group) {
+    const tabs={pending:t('待整理','To review'),saved:t('已入库','Saved'),ignored:t('已忽略','Dismissed')};
+    const visible=rows.filter(row=>group(row)===retroState);
+    panel.innerHTML=`<section class="dl-panel">
+      <div class="dl-tabs" role="group" aria-label="${t('复盘状态','Draft status')}">
+        ${Object.entries(tabs).map(([state,name])=>`<button data-group="${state}" aria-pressed="${retroState===state}">${name} <span>${rows.filter(r=>group(r)===state).length}</span></button>`).join('')}
+      </div>
+      ${visible.map(({src,item},i)=>`<article class="kb-review-row" data-index="${i}">
+        <span class="tile ${src.event==='accepted'?'teal':src.event==='rework'?'violet':'orange'}">${icon(src.event==='accepted'?'done':src.event==='rework'?'refresh':'failed')}</span>
+        <div class="kb-review-body">
+          <div class="kb-line"><h2>${esc(src.title)}</h2>${item?.archived?state(item):''}</div>
+          <div class="kb-line">${sourceLink(src)}<small>${esc(src.project_name)} · ${esc(new Date(src.created_at).toLocaleString(t('zh-CN','en')))}</small></div>
+          <details><summary>${t('查看复盘草稿','Preview draft')}</summary><p>${esc(src.summary)}</p></details>
+        </div>
+        <div class="kb-actions">${item?entryLink(item):''}
+          ${retroState==='pending'?button('review',item?t('复核更新','Review update'):t('审核入库','Review & save'),'','secondary'):''}
+          ${retroState!=='saved'?button('ignore',src.ignored?t('恢复草稿','Restore'):t('忽略','Dismiss'),'','ghost'):''}
+        </div>
+      </article>`).join('') || `<div class="dl-empty"><span class="tile violet">${icon('knowledge')}</span>
+        <h2>${retroState==='pending'?t('暂无待整理的复盘','All caught up'):t('暂无记录','No records')}</h2>
+        <p>${t('已接入项目的失败、返工和验收记录会在这里生成草稿。','Failures, rework and acceptances in connected projects produce drafts here.')}</p>
+      </div>`}</section>`;
+    panel.onclick=async e=>{
+      const b=e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.group) {
+        retroState=b.dataset.group;
+        renderRetros(panel,rows,group);
+        panel.querySelector('[aria-pressed=true]').focus();
+        return;
+      }
+      const row=b.closest('article');
+      if (!row) return;
+      const {src,item}=visible[row.dataset.index];
+      if (b.dataset.kb==='review') return editor(src.project_id,item,src);
+      if (b.dataset.kb!=='ignore') return;
+      row.querySelectorAll('button').forEach(el=>el.disabled=true);
+      try {
+        const updated=await save('knowledge/retrospectives/'+encodeURIComponent(src.id),
+          {project_id:src.project_id,revision:src.revision,ignored:!src.ignored});
+        if (!b.isConnected) return;
+        toast(updated.ignored?t('已忽略，可从「已忽略」恢复。','Draft dismissed. You can restore it later.'):t('已移回待整理。','Moved back to review.'),'success');
+        await loadRetros(panel);
+      } catch (err) {
+        if (!b.isConnected) return;
+        row.querySelectorAll('button').forEach(el=>el.disabled=false);
+        toast(err.message,'error');
+      }
+    };
+  }
+  // Scans run only on request. Keep one project snapshot so multiple sections
+  // can be captured without reading the repository again on every navigation.
+  function renderDocuments(panel) {
+    const id=project;
+    const currentScan=scan?.project===id ? scan : null;
+    panel.innerHTML=`<section class="kb-scan dl-panel">
+      <div><h2>${t('同步仓库文档','Sync repository documents')}</h2>
+        <p>${t('只读取本地 Git 最新提交中的 AGENTS.md、README、PRD、ADR、开发规范和运维手册。逐节预览，确认后再入库。','Review AGENTS.md, README, PRD, ADR, guidelines and runbooks from the latest local Git commit. Choose which sections to save.')}</p>
+      </div>
+      ${button('scan',currentScan?t('重新扫描','Rescan'):t('扫描文档','Scan documents'),'refresh','primary')}
+    </section><div id="kb-scan-results" aria-live="polite"></div>`;
+    const results=byId('kb-scan-results'), scanButton=panel.querySelector('button');
+    scanButton.onclick=async ()=>{
+      scanButton.disabled=true;
+      results.innerHTML=`<p class="dl-muted">${t('正在核对本地提交和文档章节…','Checking the local commit and document sections…')}</p>`;
+      try {
+        const [data,entries]=await Promise.all([documents(id),api('knowledge')]);
+        if (!scanButton.isConnected || view!=='knowledge') return;
+        scan={...data,project:id};
+        items=entries;
+        docState=docQuery='';
+        renderDocuments(panel);
+      } catch (err) {
+        if (scanButton.isConnected) results.innerHTML=`<p class="dl-warning" role="alert">${esc(err.message)}</p>`;
+      } finally { scanButton.disabled=false; }
+    };
+    if (!currentScan) return;
+
+    const linked=sourceIndex('document');
+    const rows=currentScan.items.map(src=>{
+      const key=id+'/'+src.id, item=linked.get(key);
+      linked.delete(key);
+      const same=item?.source.revision===src.revision;
+      // The list revalidates sources on navigation. A mismatch with an active
+      // note means the cached preview is older than the saved version.
+      const status=!item?'new':item.archived?'archived':
+        item.status==='active'?(same?'saved':'stale'):(same?'stale':'changed');
+      return {src,item,status};
+    });
+    for (const item of linked.values()) rows.push({src:item.source,item,status:item.archived?'archived':item.status==='active'?'stale':'missing'});
+    const names={
+      changed:t('可更新','Update available'),new:t('未导入','New'),saved:t('已同步','Synced'),
+      missing:t('未找到','Missing'),stale:t('需重扫','Scan again'),archived:t('已归档','Archived')
+    };
+    const rank=Object.keys(names);
+    rows.sort((a,b)=>rank.indexOf(a.status)-rank.indexOf(b.status));
+    const filters=Object.entries(names).map(([key,name])=>[key,name,rows.filter(r=>r.status===key).length]).filter(a=>a[2]);
+    if (!filters.some(([k])=>k===docState)) docState='';
+    results.innerHTML=`<div class="kb-line kb-stamp">
+        <code title="${esc(currentScan.revision)}">${esc(currentScan.revision.slice(0,10))}</code>
+        <span>${t('扫描到 '+currentScan.items.length+' 个章节',currentScan.items.length+' sections found')}</span>
+        ${currentScan.skipped?`<span>${t('已跳过 '+currentScan.skipped+' 项，包括范围外文档、疑似敏感内容或超限项。',currentScan.skipped+' skipped due to scope, content or size limits.')}</span>`:''}
+      </div>
+      <div class="kb-doc-filters">
+        <select class="select" aria-label="${t('同步状态','Sync status')}">${options([['',t('全部状态','All states')],...filters.map(([key,name,n])=>[key,name+' ('+n+')'])])}</select>
+        <label class="search">${icon('search')}<input type="search" aria-label="${t('搜索文档','Search documents')}" placeholder="${t('搜索路径、章节或正文','Search paths, titles or text')}"></label>
+      </div>
+      <section class="dl-panel" id="kb-doc-rows"></section>`;
+    const filter=results.querySelector('select'), search=results.querySelector('input'), area=byId('kb-doc-rows');
+    filter.value=docState;
+    search.value=docQuery;
+    function show(limit=20) {
+      const terms=docQuery.toLowerCase().trim().split(/\s+/);
+      const matches=rows.filter(({src,status})=>{
+        if (docState && docState!==status) return false;
+        const text=[src.title,src.path,src.summary].join('\n').toLowerCase();
+        return terms.every(term=>text.includes(term));
+      });
+      area.innerHTML=matches.slice(0,limit).map(({src,item,status},i)=>`<article class="kb-review-row" data-index="${i}">
+        <span class="tile ${status==='changed'?'orange':'violet'}">${icon('checkfile')}</span>
+        <div class="kb-review-body">
+          <div class="kb-line"><h2>${esc(src.title)}</h2>
+            <span class="badge ${status==='saved'?'done':['changed','missing','stale'].includes(status)?'paused':''}">${names[status]}</span></div>
+          <small><code>${esc(docPath(src))}</code></small>
+          ${status==='stale'?`<p class="dl-muted">${t('知识与扫描结果不一致，请重新扫描。','The scan and library are out of sync. Scan again to refresh.')}</p>`:
+            src.summary?`<details><summary>${t('预览原文','Preview source')}</summary><p>${esc(src.summary)}</p></details>`:
+            `<p class="dl-muted">${t('本次扫描未找到原章节，请检查是否已移除、改名或被跳过。','This section may have been removed, renamed or skipped. Check the repository.')}</p>`}
+        </div>
+        <div class="kb-actions">${item?entryLink(item):''}
+          ${status==='new'?button('capture',t('整理入库','Capture'),'plus'):status==='changed'?button('capture',t('复核更新','Review update'),'refresh'):''}
+        </div></article>`).join('') || `<div class="dl-empty"><h2>${t('未找到匹配章节','No matching sections')}</h2>
+          <p>${t('请调整筛选条件，或检查文档是否已提交。','Adjust your filters or check that the document has been committed.')}</p></div>`;
+      if (matches.length>limit) area.insertAdjacentHTML('beforeend',`<div class="kb-more">${button('more',t('显示更多','Show more')+' · '+limit+'/'+matches.length,'','ghost')}</div>`);
+      area.onclick=e=>{
+        const b=e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.kb==='more') return show(limit+20);
+        const {src,item}=matches[b.closest('article').dataset.index];
+        editor(id,item,src);
+      };
+    }
+    filter.onchange=()=>{docState=filter.value;show();};
+    search.oninput=()=>{docQuery=search.value;show();};
+    show();
+  }
+
   const reuse = t('运行含模型步骤的工作流前，最多可勾选本项目的 3 条有效知识。','Before running a workflow with model steps, select up to three available entries from the same project.');
   function references({usages=[],version}) {
     const row=run=>`<div class="kb-reference">
@@ -190,6 +487,7 @@ window.knowledgeDesk = (() => {
 
   function detail(item) {
     const active=item.status==='active', stale=item.status==='stale', canEdit=owner() && current(item.project_id);
+    const origin=canEdit && ({document:'documents',retro:'retrospectives'})[item.source?.type];
     const action=item.archived?t('恢复','Restore'):stale?t('复核来源','Review source'):t('编辑','Edit');
     const note=!current(item.project_id)?t('原项目不可用，现有内容仅供查阅。','This project is no longer available. Entries are kept for reference.'):
       active?reuse:stale?t('原始记录失效或版本有变化。请先核对来源，再保存新版本。','The source changed or is unavailable. Verify the source before saving a new version.'):
@@ -208,9 +506,9 @@ window.knowledgeDesk = (() => {
         </article>
         <aside class="dl-panel">
           <h2>${t('知识来源','Source')}</h2>
-          ${item.source?`${sourceLink(item.source)}
-            <small title="${esc(item.source.revision)}">${item.source.type==='adr'?t('决策版本','Revision'):t('原验收时间','Accepted')} · ${esc(rev(item.source))}</small>`:
+          ${item.source?`${sourceLink(item.source)}${sourceVersion(item.source)}`:
             `<small>${label(null)}</small>`}
+          ${origin?`<a class="text-btn" data-origin href="${route(origin)}">${sections[origin][0]}${icon('arrow')}</a>`:''}
           <p class="${stale?'kb-notice':''}">${note}</p>
         </aside>
       </div>
@@ -221,6 +519,7 @@ window.knowledgeDesk = (() => {
         <div id="kb-comparison"><p class="dl-muted">${t('这是首个版本。后续编辑可以与历史记录对照。','First version. Later edits can be compared with this one.')}</p></div>
       </section>`;
     const picker=root.querySelector('select');
+    if (origin) root.querySelector('[data-origin]').onclick=()=>reset(item.project_id);
     if (picker) {
       picker.onchange=()=>compare(item,item.history.find(h=>String(h.version)===picker.value));
       picker.onchange();
@@ -241,10 +540,19 @@ window.knowledgeDesk = (() => {
       try {
         let source=item.source;
         if (source) {
-          const records=await sources(item.project_id);
+          let records;
+          if (source.type==='document') {
+            const data=await documents(item.project_id);
+            if (!b.isConnected || view!=='knowledge') return;
+            scan={...data,project:item.project_id};
+            records=data.items;
+          } else if (source.type==='retro') records=await retros(item.project_id);
+          else records=await sources(item.project_id);
           if (!b.isConnected || view!=='knowledge') return;
           source=records.find(s=>s.id===source.id && s.type===source.type);
-          if (!source) return toast(t('当前来源不可用，请先核对原始记录的验收或决策状态。','Source unavailable. Check the original acceptance or decision first.'),'error');
+          if (!source) return toast(item.source.type==='document'
+            ? t('未找到原章节，请检查是否已移除、改名或被跳过。','The section may have been removed, renamed or skipped.')
+            : t('当前来源不可用，请先核对原始记录。','Source unavailable. Check the original record first.'),'error');
         }
         editor(item.project_id,item,source);
       } catch (err) { toast(err.message,'error'); }
@@ -342,12 +650,14 @@ window.knowledgeDesk = (() => {
   function editor(id,item=null,source=null) {
     const changed=item && source && item.source.revision!==source.revision;
     const related=!item && source && items.filter(row=>row.project_id===id && row.source?.type===source.type && row.source.id===source.id);
-    const caption=!item ? source?t('整理项目知识','Capture knowledge'):t('新建知识','New entry'):
+    const caption=!item ? source?.type==='retro'?t('审核复盘草稿','Review retrospective'):
+      source?.type==='document'?t('整理文档章节','Capture section'):source?t('整理项目知识','Capture knowledge'):t('新建知识','New entry'):
       item.archived?t('恢复知识','Restore entry'):changed?t('复核来源','Review source'):t('编辑知识','Edit entry');
-    const linked=source?`<div class="kb-source">${sourceLink(source)}
-      ${changed?`<p>${t('来源已有新版本，请根据最新记录核对下方内容。','A newer source is available. Verify your entry against the new record.')}</p>`:''}
-      ${item?`<details ${changed?'open':''}><summary>${t('查看来源摘要','Source summary')} · ${esc(rev(source))}</summary><p>${esc(source.summary)}</p></details>`:
-        `<small>${t('已填入人工评审或验收摘要，请提炼为下次可复用的经验。','The draft uses a review or acceptance summary. Adapt it for future work.')}</small>`}
+    const linked=source?`<div class="kb-source">${sourceLink(source)}${sourceVersion(source)}
+      ${changed?`<p>${t('已保留下方的知识内容，请对照新来源核实后再保存。','Your current text is preserved below. Check it against the new source before saving.')}</p>`:''}
+      ${item?`<details ${changed?'open':''}><summary>${t('查看最新来源','Latest source')}</summary><p>${esc(source.summary)}</p></details>`:
+        `<small>${t('已填入来源内容，请核对并提炼为下次可复用的经验。','Review the prefilled text and describe how to apply it next time.')}</small>`}
+      ${changed && item.content!==source.summary?`<button class="text-btn" type="button" data-copy>${t('用最新来源替换正文','Use latest source text')}</button>`:''}
       ${related?.length?`<details><summary>${t('已从这条记录整理的知识','Already captured from this record')} · ${related.length}</summary>
         ${related.map(row=>`<p><a href="#${path(row.id)}" class="text-btn" target="_blank" rel="noopener noreferrer">${esc(row.title)} · ${states[row.status][0]}${icon('link')}</a></p>`).join('')}</details>`:''}</div>`:'';
     const dialog=modal(caption,`<div class="kb-fields">${projectField(id,Boolean(item||source))}
@@ -370,10 +680,27 @@ window.knowledgeDesk = (() => {
     if (!dialog) return;
     const f=dialog.querySelector('form').elements;
     f.project_id.value=id;
-    f.kind.value=item?.kind || (source?.type==='adr'?'decision':source?'lesson':'rule');
+    f.kind.value=item?.kind || source?.kind || (source?.type==='adr'?'decision':source?'lesson':'rule');
     f.title.value=item?.title || source?.title.slice(0,100) || '';
     f.content.value=item?.content || source?.summary || '';
-    f.tags.value=item?.tags.join(', ') || '';
+    f.tags.value=(item?.tags || source?.tags || []).join(', ');
+    const copy=dialog.querySelector('[data-copy]');
+    if (copy) {
+      let previous;
+      copy.onclick=()=>{
+        if (previous===undefined) {
+          previous=f.content.value;
+          f.content.value=source.summary;
+          copy.textContent=t('撤销替换','Undo replacement');
+        } else {
+          f.content.value=previous;
+          previous=undefined;
+          copy.textContent=t('用最新来源替换正文','Use latest source text');
+        }
+        dialog.querySelector('.kb-check input').checked=false;
+        f.content.focus();
+      };
+    }
     if (!changed) f.title.focus();
   }
 
@@ -401,7 +728,8 @@ window.knowledgeDesk = (() => {
           `- [v${item.version}](${location.origin}/#${path(item.id)}) · ${text(item.updated_by)} · ${item.updated_at}`);
         if (item.tags.length) lines.push('- '+item.tags.map(text).join(' · '));
         const src=item.source;
-        if (src) lines.push(`- [${text(label(src))}](${location.origin}/${sourceUrl(src)}) · ${text(src.revision)}`);
+        if (src?.type==='document') lines.push(`- ${text(label(src))} · ${text(src.commit || src.revision)}`);
+        else if (src) lines.push(`- [${text(label(src))}](${location.origin}/${sourceUrl(src)}) · ${text(src.revision)}`);
         // Keep user text literal even if it contains Markdown fences or embedded HTML.
         const fence='~'.repeat(Math.max(2,...(item.content.match(/~+/g)||[]).map(run=>run.length))+1);
         lines.push('',fence+'text',item.content,fence,'');
@@ -415,5 +743,5 @@ window.knowledgeDesk = (() => {
     finally {button.disabled=false;}
   }
 
-  return {load,fromSource};
+  return {load,fromSource,fromRetro};
 })();

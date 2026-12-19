@@ -1,0 +1,51 @@
+.ka { font-size:13px; font-weight:400; text-align:left; color:var(--text); line-height:1.6; min-width:0; overflow-wrap:anywhere }
+.ka .ka-head,.ka .ka-summary,.ka strong,.ka a,.ka .ka-fold { display:flex; align-items:center; gap:7px }
+.ka a { color:var(--accent); font-weight:600; min-width:0; white-space:normal }
+.ka a:hover { text-decoration:underline }
+.ka a span { font-size:12px; font-weight:500; color:var(--text-secondary); white-space:nowrap }
+.ka a .i,.ka .ka-fold .i { width:15px; height:15px; flex:none }
+.ka .ka-head,.ka .ka-summary { justify-content:space-between; flex-wrap:wrap }
+.ka .ka-summary,.ka .ka-title { padding:14px 20px }
+.ka .ka-summary span,.ka .ka-title span,.ka small,.ka-foot,.ka-empty { font-size:12px; color:var(--text-secondary); font-weight:400 }
+.ka .ka-caution { background:#fff7e8; color:#925011 }
+.ka .ka-summary strong,.ka .ka-title strong { font-size:15px }
+.ka .ka-pair { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--border) }
+.ka .ka-pair>div { padding:10px 20px; min-width:0 }
+.ka .ka-pair>div+div { background:#fafaff; border-left:1px solid var(--border) }
+.ka .ka-pair small { display:block; margin-bottom:4px }
+.ka .ka-pair b { margin-left:8px; font-weight:500; color:#985018; background:#fff2dc; padding:2px 6px; border-radius:5px }
+.ka .ka-title { padding:18px 0 10px }
+.ka .ka-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px }
+.ka-full .ka-entry { background:white; padding:14px 17px; border:1px solid var(--border); border-radius:12px }
+.ka .ka-excerpt { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; margin:5px 0; color:var(--text-secondary) }
+.ka-empty { padding:15px 0 }
+.ka-inline { margin:8px 0; grid-column:1 / -1 }
+#wf-knowledge .ka-inline { margin:0 28px 10px }
+#tpl-advice .ka-list { display:grid; gap:0 }
+#tpl-advice .ka-entry+.ka-entry { border-left:1px solid var(--border) }
+#tpl-advice .ka-entry { min-width:0 }
+@media (max-width:900px) {
+  #wf-knowledge .ka-inline { margin-inline:14px }
+}
+.ka-inline>details { background:white; border:1px solid var(--border); border-radius:10px; overflow:hidden }
+.ka-inline .ka-fold { color:var(--accent); background:#f5f5ff; font-weight:600; cursor:pointer; padding:10px 14px; list-style:none }
+.ka-inline .ka-fold.ka-caution { color:#925011; background:#fff7e8 }
+.ka-fold::-webkit-details-marker { display:none }
+.ka-fold .i:last-child { margin-left:auto }
+.ka-inline>details[open]>.ka-fold .i:last-child { transform:rotate(90deg) }
+.ka-inline .ka-pair>div,.ka-inline .ka-entry,.ka-inline .ka-title,.ka-foot { padding:9px 14px }
+.ka-inline .ka-title,.ka-inline .ka-entry { border-top:1px solid var(--border) }
+.ka-inline .ka-list { display:block }
+.ka-inline .ka-entry .text-btn { padding:0; font-size:13px }
+.ka-inline .ka-entry .ka-head { flex-wrap:nowrap }
+.ka-inline .ka-entry .ka-head button { flex:none }
+.ka-inline .ka-title strong { font-size:13px }
+.ka-inline .ka-excerpt { -webkit-line-clamp:2 }
+@media (max-width:920px) {
+  .ka .ka-list { grid-template-columns:1fr }
+}
+@media (max-width:640px) {
+  .ka .ka-pair { grid-template-columns:1fr }
+  .ka .ka-pair>div+div { border:0 }
+  .ka .ka-pair>div,.ka .ka-summary { padding:10px 14px }
+}

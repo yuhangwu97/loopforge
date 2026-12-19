@@ -2,7 +2,15 @@
 #view-knowledge { --pad:22px; overflow-wrap:anywhere }
 #view-knowledge .heading { margin-bottom:22px }
 #view-knowledge .heading p { max-width:65ch }
-.kb-filters { display:grid; grid-template-columns:minmax(130px,22%) repeat(2,minmax(100px,15%)) 1fr; gap:10px; margin-bottom:16px }
+.kb-top,.kb-top nav,.kb-scan,.kb-review-row,.kb-actions,.kb-path,.kb-doc-filters { display:flex; align-items:center; gap:10px }
+.kb-top { flex-wrap:wrap; justify-content:space-between; margin-bottom:18px }
+.kb-top nav { flex:0 1 auto; margin:0; padding:4px; border-radius:11px; gap:2px; background:#f3f3f8 }
+.kb-top nav a { display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 14px; border-radius:8px; font-size:13px; color:var(--text-secondary); font-weight:560 }
+.kb-top nav a:hover { color:var(--accent) }
+.kb-top nav a[aria-current] { color:var(--accent); background:white; box-shadow:0 1px 4px #1916441c }
+#kb-inbox { min-width:17px; border-radius:6px; color:#5544bf; background:#e5e1ff; padding:1px 5px; text-align:center; font-size:11px }
+#kb-project { width:clamp(165px,23%,290px); text-overflow:ellipsis }
+.kb-filters { display:grid; grid-template-columns:repeat(2,minmax(120px,19%)) 1fr; gap:10px; margin-bottom:16px }
 .kb-filters .search { width:100%; max-width:350px; margin:0; justify-self:end }
 .kb-bar,.kb-line,.kb-row,.kb-sources button { display:flex; align-items:center; gap:10px }
 .kb-bar { justify-content:space-between; padding-right:10px; border-bottom:1px solid var(--border) }
@@ -21,6 +29,35 @@
 .kb-tag { font-size:12px; border-radius:5px; padding:2px 7px; background:#f2f2fc; color:#564cab }
 #view-knowledge small,.kb-source small { font-size:12px; color:var(--text-secondary) }
 .kb-line small { margin-right:4px }
+.kb-check-goal,.kb-scan { padding:var(--pad) }
+.kb-check-goal label { font-weight:600 }
+.kb-check-goal .input { display:block; width:100%; height:auto; margin:10px 0 14px; resize:vertical; line-height:1.7; font-size:14px }
+.kb-check-goal .kb-line,.kb-scan { justify-content:space-between }
+.kb-plan { display:flex; gap:8px; flex-wrap:wrap }
+#kb-advice { margin-top:16px }
+.kb-scan { background:linear-gradient(110deg,#fafaff,#f4f3ff); gap:20px; margin-bottom:16px }
+.kb-scan h2 { font-size:16px }
+.kb-scan p,.kb-stamp { color:var(--text-secondary); font-size:13px }
+.kb-scan p { max-width:68ch; margin-top:5px; line-height:1.65 }
+.kb-stamp { padding:0 2px 13px; font-size:12px }
+.kb-stamp code { padding:2px 6px; border-radius:5px; background:var(--gray-bg) }
+.kb-doc-filters { margin-bottom:14px; justify-content:space-between }
+.kb-doc-filters .search { margin:0 }
+.kb-review-row { gap:15px; align-items:flex-start; padding:18px var(--pad) }
+.kb-review-row + .kb-review-row,.kb-more { border-top:1px solid #eeeff5 }
+.kb-review-body { flex:1; min-width:0 }
+.kb-review-body h2 { font-size:15px; line-height:1.5; letter-spacing:0 }
+.kb-review-body .kb-line:first-child { margin-bottom:5px }
+.kb-review-body .text-btn { white-space:normal; text-align:left; max-width:100%; font-size:12px }
+.kb-review-body details { font-size:13px; margin-top:8px }
+.kb-review-body summary { width:fit-content; cursor:pointer; color:var(--text-secondary) }
+.kb-review-body summary:hover { color:var(--accent) }
+.kb-review-body details p { white-space:pre-wrap; margin-top:7px; padding:12px 14px; line-height:1.75; background:var(--gray-bg); border-radius:8px; max-height:32vh; overflow:auto }
+.kb-actions { gap:7px; flex-wrap:wrap }
+.kb-actions .btn { padding:7px 11px }
+.kb-more { padding:8px; text-align:center }
+.kb-path { color:var(--accent); gap:7px; font-size:12px }
+.kb-detail aside .kb-path { margin-top:12px }
 .kb-by { width:23%; margin-inline:10px }
 .kb-by span,.kb-by small { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
 .kb-by span { font-size:13px; margin-bottom:6px }
@@ -66,6 +103,8 @@
 .kb-source details { margin-top:8px }
 .kb-source summary { color:var(--text-secondary); cursor:pointer }
 .kb-source p { font-size:13px; margin-top:6px }
+.kb-source details p { max-height:20vh; overflow:auto }
+.kb-source [data-copy] { margin-top:8px }
 .kb-sources p { margin-bottom:8px }
 .kb-sources button { padding:12px 0; text-align:left; width:100%; font-weight:550 }
 .kb-sources button .i { color:var(--accent) }
@@ -74,11 +113,17 @@
 @media(max-width:1050px) {
   #view-knowledge { --pad:17px }
   .kb-by { display:none }
-  .kb-filters { grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr)); gap:8px }
-  .kb-filters .search { grid-column:1/-1; max-width:none }
+  .kb-top nav a { padding-inline:10px }
   .kb-detail { grid-template-columns:minmax(0,1fr); gap:14px }
 }
 @media(max-width:760px) {
+  .kb-top nav { width:100% }
+  .kb-top nav a { flex:auto; padding-inline:5px; font-size:12px }
+  #kb-project { width:100% }
+  .kb-review-row { display:grid; grid-template-columns:auto minmax(0,1fr); gap:10px }
+  .kb-actions { grid-column:2 }
+  .kb-filters { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .kb-filters .search { grid-column:1/-1; max-width:none }
   #view-knowledge .heading>div { width:100% }
   #view-knowledge .heading p { display:block; font-size:13px }
   #view-knowledge .dl-nav { flex-wrap:wrap }
@@ -95,6 +140,16 @@
   .kb-pair>div { padding:10px }
 }
 @media(max-width:550px) {
+  .kb-top { gap:12px; margin-bottom:10px }
+  .kb-top nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .kb-scan,.kb-doc-filters { flex-direction:column; align-items:stretch; gap:9px }
+  .kb-scan { gap:13px }
+  .kb-review-row { grid-template-columns:minmax(0,1fr) }
+  .kb-actions { grid-column:1 }
+  .kb-review-row>.tile { display:none }
+  .kb-plan { width:100%; margin-top:5px }
+  .kb-plan .btn { flex:1; padding:8px 6px; font-size:12px }
+  .kb-plan .btn[data-kb="check"] { flex-basis:100%; order:-1 }
   .kb-bar .dl-tabs { width:100%; padding-inline:12px; justify-content:space-between; border-bottom:1px solid var(--border) }
   .kb-bar { background:var(--gray-bg) }
   .kb-bar .dl-tabs { background:white }
@@ -102,6 +157,5 @@
   .kb-row .tile { display:none }
   .kb-excerpt p { -webkit-line-clamp:3 }
   .kb-filters .select { padding-inline:6px; width:100%; font-size:12px }
-  .kb-filters { grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr)) }
   #view-knowledge .dl-nav .btn { padding-inline:7px }
 }

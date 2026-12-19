@@ -149,6 +149,10 @@ def save_loop(
                 from loopforge.knowledge import register_context
 
                 register_context(conn, state)
+            elif state.web_kind == "task":
+                from loopforge.retrospectives import register_task
+
+                register_task(conn, state)
         if state.status in (LoopStatus.DONE, LoopStatus.FAILED, LoopStatus.CANCELLED):
             conn.execute(
                 "UPDATE web_runs SET pid = NULL, interrupted = ? WHERE loop_id = ?",

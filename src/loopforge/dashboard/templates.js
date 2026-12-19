@@ -3,6 +3,7 @@ const templateCenter = (() => {
   const root = byId('view-templates');
   const owner = () => window.sessionRole === 'owner';
   const lookup = id => byId('tpl-' + id);
+  let advice;
   const syntax = 'python -I -m compileall -q .';
   const prompts = [
     t('检查 Python 语法，统计文件数量，汇总报告','Check Python syntax, count Python files and summarize the results'),
@@ -39,7 +40,7 @@ const templateCenter = (() => {
       text:t('按扩展名统计各类文件的数量和体积，适用于多语言仓库。','Count files and total bytes by extension across languages.')}
   ];
   let config, projects = [], category = 'all', listing = [], session = 0;
-  let busy = false, lastDraft, lastPrompt, pendingDelivery;
+  let busy = false, lastDraft, lastPrompt, pendingDraft;
   const chosen = () => projects.find(p => p.id === lookup('project').value);
   const executor = () => lookup('model')?.value || config?.default_model || 'codex';
   const modelName = id => ({codex:'Codex CLI','claude-code':'Claude Code CLI'})[id] || id;
@@ -85,7 +86,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     root.innerHTML = `<div class="heading"><h1>${t('模板中心','Templates')}</h1>
       <label class="tpl-project">${icon('projects')}${t('目标项目','Project')}<select class="select" id="tpl-project" disabled></select></label></div>
       <div id="tpl-warning" role="alert" hidden></div>
-      <p role="status" id="tpl-loading" hidden>${t('正在核对交付单项目并准备本地草稿…','Checking the delivery project and preparing a local draft…')}</p>
+      <p role="status" id="tpl-loading" hidden>${t('正在核对目标项目并准备本地草稿…','Checking the project and preparing a local draft…')}</p>
       ${owner() ? `<form id="tpl-form">
         <label for="tpl-goal">${icon('generate')}${t('用一句话编排工作流','Describe your workflow')}</label>
         <div class="tpl-compose">
@@ -99,6 +100,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
         </div>
         <div class="tpl-examples"><span>${t('试一试','Try')}</span>${examples.map((name,i)=>`<button type="button" data-prompt="${i}">${name}</button>`).join('')}
           <small id="tpl-privacy"></small></div>
+        <div id="tpl-advice" hidden></div>
         <div id="tpl-state" role="status" hidden></div>
       </form>` : `<p class="tpl-hint">${t('可预览模板或在编辑器中打开。操作员可对已接入的项目运行纯检查任务。','Preview or edit templates. Operators can run checks on registered projects.')}</p>`}
       <div class="tpl-filter"><h2>${t('场景模板','Browse templates')}</h2>
@@ -110,13 +112,16 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     });
     lookup('project').onchange = () => {
       if (chosen()) rememberProject(chosen().id);
+      advice?.update(chosen()?.id,lookup('goal').value);
     };
     if (!owner()) return;
+    advice = window.knowledgeAdvice.mount(lookup('advice'));
     lookup('form').onsubmit = generate;
     lookup('selection').onclick = () => chooseTemplate(null);
     lookup('mode').onchange = modeHint;
     lookup('goal').oninput = () => {
       lookup('goal').setCustomValidity('');
+      advice.update(chosen()?.id,lookup('goal').value);
       if (!busy) lookup('state').hidden = true;
     };
     root.querySelectorAll('[data-prompt]').forEach(b => b.onclick = () => {
@@ -191,11 +196,26 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
   function openDelivery(delivery,kind) {
     if (!owner() || !['aidlc','adr','health','generate'].includes(kind)) return;
     if (busy) return toast(t('请等当前草稿生成后再试。','Wait for the current draft to finish.'),'error');
-    pendingDelivery = {delivery,item:catalog.find(item=>item.id===kind)};
+    const project = {id:delivery.project_id,path:delivery.project_path};
+    pendingDraft = {project,delivery,item:catalog.find(item=>item.id===kind)};
     switchView('templates');
   }
 
-  async function deliveryDraft({delivery,item},token) {
+  function openGoal(project,goal,kind) {
+    if (!owner() || !['aidlc','adr'].includes(kind) || !project || !goal) return;
+    if (busy) return toast(t('请等当前草稿生成后再试。','Wait for the current draft to finish.'),'error');
+    pendingDraft = {project,goal,item:catalog.find(item=>item.id===kind)};
+    switchView('templates');
+  }
+
+  async function prepareDraft({delivery,item,goal:checkedGoal},token) {
+    if (!delivery) {
+      const draft = await post('workflows/plan',{
+        goal:checkedGoal,mode:'local',template:item.id,language:t('zh','en'),model:executor()
+      });
+      if (token===session && view==='templates') preview({...draft,goal:checkedGoal},item,null,true);
+      return;
+    }
     const purpose = [delivery.title, delivery.goal].join('\n');
     const criteria = [t('验收标准','Acceptance criteria'),
       ...delivery.criteria.map((line,i)=>`AC-${String(i+1).padStart(2,'0')} · ${line}`)].join('\n');
@@ -222,8 +242,8 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
 
   async function load() {
     const token = ++session;
-    const launch = pendingDelivery;
-    pendingDelivery = null;
+    const launch = pendingDraft;
+    pendingDraft = null;
     root.inert = !!launch;
     if (!root.firstElementChild) layout();
     cards();
@@ -239,9 +259,9 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
         try { homeProjectId = localStorage.getItem('loopforge.lastProject') || ''; } catch { /* ephemeral preference */ }
       }
       const preferred = preferredProject() || projects.find(p=>p.id===homeProjectId)?.path;
-      const selected = launch ? projects.find(p=>p.id===launch.delivery.project_id && p.path===launch.delivery.project_path)
+      const selected = launch ? projects.find(p=>p.id===launch.project.id && p.path===launch.project.path)
         : projects.find(p=>p.path===preferred) || projects[0];
-      if (launch && !selected) throw Error(t('原项目不可用，请核对交付单对应的仓库。','Check the original project. Its repository is unavailable.'));
+      if (launch && !selected) throw Error(t('原项目不可用，请核对对应仓库。','Check the original project. Its repository is unavailable.'));
       select.replaceChildren(...projects.map(p=>new Option(p.name,p.id)));
       select.disabled = !selected;
       if (selected) select.value = selected.id;
@@ -256,12 +276,13 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
           lookup('mode').value = 'local';
         } else if (available.some(m=>m.id===(prev || info.default_model))) model.value = prev || info.default_model;
         modeHint();
-        if (launch) await deliveryDraft(launch,token);
+        advice.update(chosen()?.id,lookup('goal').value,true);
+        if (launch) await prepareDraft(launch,token);
       }
     } catch(err) {
       if (token!==session || view!=='templates') return;
       if (launch) {
-        switchView('deliveries/'+encodeURIComponent(launch.delivery.id));
+        switchView(launch.delivery?'deliveries/'+encodeURIComponent(launch.delivery.id):'knowledge/check');
         toast(err.message,'error');
         return;
       }
@@ -336,7 +357,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     </li>`;
   }
 
-  function preview(result,item,context = null) {
+  function preview(result,item,context = null,fromCheck = false) {
     if (byId('draft-preview')) return;
     const spec = structuredClone(result.workflow);
     const project = chosen();
@@ -392,6 +413,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     const edit = dialog.querySelector('#draft-edit');
     const holder = dialog.querySelector('[data-knowledge]');
     const knowledge = holder && window.knowledgePicker.mount(holder,project);
+    knowledge?.suggest(result.goal || first.goal || first.prompt || spec.name);
     let starting = false, ready = false;
     function showSteps() {
       steps.innerHTML = spec.steps.map(s=>describeStep(s,spec.dag)).join('');
@@ -401,6 +423,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
       if (!['goal','evaluation'].includes(e.target.name)) return;
       e.target.setCustomValidity('');
       first.goal = form.elements.goal.value.trim();
+      knowledge?.suggest(first.goal);
       first.evaluation = spec.steps[1].command = form.elements.evaluation.value.trim();
       showSteps();
     };
@@ -416,6 +439,7 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
     dialog.onclose = () => {
       window.removeEventListener('hashchange',leave);
       dialog.remove();
+      if (fromCheck && !dialog.returnValue && view==='templates') switchView('knowledge/check');
       if (context && !dialog.returnValue && view==='templates') switchView('deliveries/'+encodeURIComponent(context.delivery_id));
     };
     const unlink = dialog.querySelector('[data-unlink]');
@@ -508,6 +532,6 @@ print("Total", sum(counts.values()), "files")' > summary.txt && cat summary.txt`
       toast(t('已生成实施草稿。默认只检查 Python 语法，请核对目标和检查命令。','Draft ready. Verify the goal and replace the default Python syntax check as needed.'));
     }
   };
-  return {load,openDelivery};
+  return {load,openDelivery,openGoal};
 })();
 window.templateCenter = templateCenter;

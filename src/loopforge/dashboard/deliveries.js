@@ -237,6 +237,7 @@ window.deliveryDesk = (() => {
             ${d.acceptance?`<div class="dl-sign${needsReview?' stale':''}">${icon(needsReview?'clock':'done')}${needsReview?t('原验收','Previous acceptance'):t('验收人','Verified by')} · ${esc(member(d.acceptance.reviewer))} · ${esc(fmt(d.acceptance.at))}</div>`:''}
             ${history}
           </section>
+          ${edit?'<div id="dl-advice" hidden></div>':''}
           <section class="dl-panel">
             <div class="dl-head"><h2>${t('关联任务','Linked runs')} <small>${d.runs.length}</small></h2>
             ${edit?btn('link',t('关联已有任务','Link existing run'),'link','ghost'):''}</div>
@@ -248,6 +249,7 @@ window.deliveryDesk = (() => {
             <small>${verified?t('交付结果','Outcome'):t('下一步','Next step')}</small>
             <h2>${esc(heading)}</h2><p>${esc(note)}</p>${cta}
             ${verified && isOwner() && available(d.project_id) ? btn('knowledge',t('整理为项目知识','Save to knowledge'),'knowledge') : ''}
+            ${verified && isOwner() && available(d.project_id) ? btn('retro',t('查看复盘草稿','Review retrospective'),'book') : ''}
             ${!isOwner() && !d.acceptance?`<small>${t('仅所有者可办理验收。','Only the owner can record acceptance.')}</small>`:''}
           </section>
           ${edit?`<section class="dl-panel dl-start"><h2>${t('发起工作流','Start a workflow')}</h2>
@@ -258,6 +260,8 @@ window.deliveryDesk = (() => {
           ${d.blockers.length && d.runs.length?`<p class="dl-muted">${d.blockers.map(k=>esc(reasons[k]||k)).join(' ')}</p>`:''}
         </aside>
       </div>`;
+    const advice = byId('dl-advice');
+    if (advice) window.knowledgeAdvice.mount(advice).update(d.project_id,[d.title,d.goal,...d.criteria].join('\n'));
     root.onclick = async e=>{
       const target=e.target.closest('button');
       if (!target) return;
@@ -268,6 +272,7 @@ window.deliveryDesk = (() => {
         if (action==='reopen') return reopen(d);
         if (action==='export') return await exportRecord(d.id,target);
         if (action==='knowledge') return window.knowledgeDesk.fromSource('delivery',d.id,d.project_path);
+        if (action==='retro') return window.knowledgeDesk.fromRetro('delivery',d.id,d.project_path);
         if (target.dataset.unlink) return unlink(d,target.dataset.unlink);
         if (['generate','health','aidlc','adr'].includes(action) && edit) {
           rememberProject(d.project_id);
@@ -339,6 +344,7 @@ window.deliveryDesk = (() => {
       <label>${t('目标与边界','Goal and scope')}<textarea class="input" name="goal" required rows="3" maxlength="1200" placeholder="${t('用户需要什么？哪些行为必须保留？','What should change? What must stay the same?')}"></textarea></label>
       <label>${t('验收条件','Acceptance criteria')}<textarea class="input" rows="4" required name="criteria" placeholder="${t('新标签统一显示为小写&#10;历史标签仍可读取','New labels are lowercase&#10;Existing labels remain readable')}"></textarea>
         <small>${t('每行一项，最多 12 项，每项 240 字。建单后目标和条件固定。','One per line, up to 12 criteria of 240 characters each. Scope is fixed after creation.')}</small></label>
+        <div id="dl-create-advice" hidden></div>
         ${seed?`<p class="dl-muted">${t('创建后关联任务','Link after creation')} · ${esc(seed.id)}</p>`:''}`,
       t('创建交付单','Create delivery'),async data=>{
         const criteria=data.get('criteria').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -351,6 +357,14 @@ window.deliveryDesk = (() => {
         try { return await request(path(d.id)+'/runs',{loop_id:seed.id}); }
         catch (e) {toast(t('交付单已创建，关联未完成。','Delivery created. Linking failed. ')+e.message,'error');return d;}
       });
+    const container=byId('dl-create-advice');
+    if (!container) return;
+    const form=container.closest('form'), fields=form.elements;
+    const advice=window.knowledgeAdvice.mount(container);
+    const suggest=()=>advice.update(fields.project_id.value,
+      ['title','goal','criteria'].map(name=>fields.namedItem(name).value).join('\n'));
+    form.addEventListener('input',suggest);
+    suggest();
   }
 
   async function attachTask(loop) {

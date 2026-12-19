@@ -33,6 +33,7 @@
           <label>${t('任务目标', 'Task goal')} <span>${t('选填，作为模型指令', 'Optional · instructions for the model')}</span>
             <textarea class="input" id="dlg-goal" rows="2" placeholder="${t('例如，修复空输入导致的崩溃，并保留现有接口', 'For example, handle empty input without changing the public API.')}" maxlength="8000"></textarea>
           </label>
+          <div id="dlg-advice" hidden></div>
           <div class="composer-row">
             <label>${t('任务类型', 'Strategy')}<select class="select" id="dlg-strategy" aria-describedby="dlg-help" required></select></label>
             <label>${t('模型与执行器', 'Executor or model')}<select class="select" id="dlg-model" aria-describedby="dlg-model-note"></select></label>
@@ -145,6 +146,13 @@
     let checkedBody = null;
     let starting = false;
     let catalog, strategies;
+    let availableProjects = [];
+    const advice = window.knowledgeAdvice.mount(el('advice'));
+    function suggest() {
+      const path = el('target').value.trim();
+      const project = availableProjects.find(p => path===p.path || path.startsWith(p.path+'/') || path.startsWith(p.path+'\\'));
+      advice.update(project?.id,el('goal').value);
+    }
 
     dismiss.forEach(button => button.onclick = () => dialog.close());
     dialog.oncancel = event => { if (starting) event.preventDefault(); };
@@ -332,6 +340,7 @@
       el('strategy').value = strategyName;
       fillModels(el('model'), env);
       const available = projects.filter(project => project.available);
+      availableProjects = available.sort((a,b)=>b.path.length-a.path.length);
       const preferred = typeof preferredProject === 'function' ? preferredProject() : '';
       el('target').value = path || available.find(p => p.path === preferred)?.path || (available.length === 1 ? available[0].path : '');
       el('project').parentElement.hidden = !projects.length;
@@ -356,6 +365,7 @@
     submit.onclick = event => { if (event.detail > 1) event.preventDefault(); };
     form.oninput = event => {
       if (event.target === el('target')) updateLocation();
+      suggest();
       if (fields.hidden) editSetup();
       else update();
     };

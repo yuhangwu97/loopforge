@@ -306,6 +306,10 @@ function renderDetail(loop) {
   html += runKnowledge(loop);
   html += window.changesPanel(loop);
   html += recoveryPanel(loop,demo,workflow);
+  if (window.sessionRole==='owner' && ['task','workflow'].includes(loop.web_kind) &&
+      (loop.status==='failed' || (loop.status==='done' && (loop.retry_of || workflow && meta.reworks?.length)))) {
+    html += `<div><button class="text-btn" id="run-retro">${icon('knowledge')}${t('查看复盘草稿','Review retrospective')}${icon('arrow')}</button></div>`;
+  }
   html += window.timelinePanel(loop);
   if (workflow) html += workflowPanel(loop);
   if (loop.rounds.length) {
@@ -321,6 +325,8 @@ function renderDetail(loop) {
     .filter(d => d.open).map(d => d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, '')));
   panel.innerHTML = html + '</div>' + runInfo(loop,demo,workflow) + '</div>';
   panel.dataset.review = review?.id || '';
+  const retro = byId('run-retro');
+  if (retro) retro.onclick = () => window.knowledgeDesk.fromRetro('run',loop.id,loop.config.target.path);
   for (const d of panel.querySelectorAll(logItems)) {
     if (opened.has(d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, ''))) d.open = true;
   }

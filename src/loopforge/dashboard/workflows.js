@@ -244,6 +244,7 @@ const workflowEditor = (() => {
     latestField=field;
     future=[];
     snapshot=structuredClone(spec);
+    syncKnowledge();
     syncHistory();
   }
   function restore(from,to) {
@@ -373,11 +374,13 @@ const workflowEditor = (() => {
       container.replaceChildren();
       return;
     }
-    if (picker?.id===project.id) return;
-    const refs = pendingKnowledge?.target===target ? pendingKnowledge.refs : [];
-    pendingKnowledge = null;
-    container.hidden = false;
-    picker = {id:project.id, ...window.knowledgePicker.mount(container,project,refs)};
+    if (picker?.id!==project.id) {
+      const refs = pendingKnowledge?.target===target ? pendingKnowledge.refs : [];
+      pendingKnowledge = null;
+      container.hidden = false;
+      picker = {id:project.id, ...window.knowledgePicker.mount(container,project,refs)};
+    }
+    picker.suggest([spec.name,...walk(spec.steps).map(s=>s.goal || s.prompt || '')].join('\n'));
   }
   let dirtyRole = false;
   const canReplaceRole = () => !dirtyRole || confirm(t(
