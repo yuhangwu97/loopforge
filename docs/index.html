@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f8f8ff">
+  <title>LoopForge · 本地 AI 研发交付工作台</title>
+  <meta name="description" content="把 Codex 和 Claude Code 接入现有 Git 项目。对照项目约定、审阅补丁、核实每条验收证据。在线体验审批流程，或免模型密钥在本机试跑。">
+  <meta property="og:title" content="LoopForge · AI 写代码，你把关每次交付。">
+  <meta property="og:description" content="开源的本地 AI 研发交付工作台。从一次补丁审批开始。">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://raw.githubusercontent.com/yuhangwu97/loopforge/main/docs/site/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="LoopForge 补丁审批演示。查看代码差异，选择拒绝或批准并复查。">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="site/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site/style.css">
+  <script defer src="site/app.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+    <symbol id="next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="shell" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9 0h8"/></symbol>
+    <symbol id="again" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></symbol>
+    <symbol id="file" viewBox="0 0 24 24"><path d="M14 3H5v18h14V8l-5-5Zm0 0v6h5M9 13h6m-6 4h4"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/></symbol>
+    <symbol id="branch" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><path d="M6 7.5v9M18 7.5c0 6-8 3-12 8"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a href="#top" class="brand"><img src="site/mark.svg" width="34" height="34" alt="">LoopForge</a>
+      <nav id="navigation" aria-label="导航" data-label="Navigation">
+        <a href="#demo" data-en="Try the demo">交互演示</a>
+        <a href="#tour" data-en="Product tour">工作台</a>
+        <a href="#start" data-en="Quick start">快速开始</a>
+        <a href="https://github.com/yuhangwu97/loopforge/blob/main/docs/guide.zh-CN.md"><span data-en="Guide">使用手册</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+      </nav>
+      <div class="utilities">
+        <button type="button" id="language" lang="en" aria-label="Switch to English">EN</button>
+        <a class="repo" href="https://github.com/yuhangwu97/loopforge">GitHub <svg aria-hidden="true"><use href="#out"/></svg></a>
+        <button type="button" id="menu" aria-controls="navigation" aria-expanded="false" aria-label="导航菜单" data-label="Navigation menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="top">
+    <div class="hero">
+      <div class="wrap intro">
+        <div class="pitch">
+          <div class="eyebrow"><i></i><span data-en="Local-first · Open source">本地优先 · 开源研发工作台</span></div>
+          <h1><span data-en="AI writes code.">AI 写代码，</span><br><em data-en="You decide what ships.">你把关每次交付。</em></h1>
+          <p data-en="Connect Codex or Claude Code to an existing Git repository. Run a workflow on a copy, review the diff, and decide whether to apply it.">把 Codex 或 Claude Code 接入现有 Git 项目。工作流先在副本里改代码，你看过差异和检查结果，再决定是否写回。</p>
+          <div class="actions">
+            <a class="primary" href="#start"><svg aria-hidden="true"><use href="#shell"/></svg><span data-en="Run locally">本机试跑</span></a>
+            <a class="secondary" href="#tour"><span data-en="Explore the workspace">看工作台实拍</span><svg aria-hidden="true"><use href="#next"/></svg></a>
+          </div>
+          <small data-en="Python 3.10+ · No model key needed for the demo">Python 3.10+　·　演示无需模型密钥</small>
+        </div>
+        <section class="play" id="demo" aria-labelledby="demo-heading" data-state="pending">
+          <div class="demo-head">
+            <h2 id="demo-heading"><svg aria-hidden="true"><use href="#branch"/></svg><span data-en="Patch review">补丁审批</span></h2>
+            <span class="state" id="state" role="status">等待审批</span>
+          </div>
+          <div class="demo-inner">
+            <div class="output"><span class="indicator" aria-hidden="true">×</span><span id="outcome">初检失败</span><code id="result">2 + 3 = -1</code><span id="expected" data-en="Expected 5">期望 5</span></div>
+            <div class="patch">
+              <div class="filename"><svg aria-hidden="true"><use href="#file"/></svg>addition.py<span class="count">+1 <b>−1</b></span></div>
+              <div class="code"><code><i>1</i><span class="kw">def</span> <span class="fn">add</span>(a, b):</code>
+                <code class="minus"><i>2</i><b>−</b>    return a - b</code>
+                <code class="plus"><i>2</i><b>+</b>    return a + b</code>
+              </div>
+            </div>
+            <div id="choice">
+              <button type="button" id="decline" data-en="Reject">拒绝</button>
+              <button type="button" id="approve"><svg aria-hidden="true"><use href="#check"/></svg><span data-en="Approve &amp; recheck">批准并复查</span></button>
+            </div>
+            <div id="resolution" hidden>
+              <span id="decision"></span>
+              <button type="button" id="reset"><svg aria-hidden="true"><use href="#again"/></svg><span data-en="Replay">再试一次</span></button>
+            </div>
+          </div>
+          <div class="demo-foot"><span data-en="Interactive simulation · No files are changed">网页模拟演示 · 不修改本机文件</span><span>0 tokens</span></div>
+          <noscript>交互演示需要 JavaScript。也可以用下方命令在本机试跑。</noscript>
+        </section>
+      </div>
+    </div>
+    <section id="tour" class="wrap tour" aria-labelledby="tour-heading">
+      <div class="kicker"><span></span><span data-en="INSIDE LOOPFORGE">工作台实拍</span></div>
+      <h2 id="tour-heading" data-en="Can we retire an old channel name?">一个旧渠道名，能直接删吗？</h2>
+      <p class="sub" data-en="Follow a release change from the compatibility rule to the evidence that needs a second look.">老客户端还在用 preview-v1。跟着一次渠道迁移，看看团队怎样找到旧约定、审阅方案，并在回滚后复核验收。</p>
+      <div class="tour-body">
+        <div class="scenes" role="group" aria-label="查看工作台场景" data-label="Workspace examples">
+          <button type="button" aria-pressed="true" data-image="knowledge-check-zh.png" data-en-alt="Compare the proposed change with three project rules" data-alt="需求核对页展示三条可能的冲突和对应原文">
+            <span class="n">01</span><span><strong data-en="Check project rules">先找出不能删的理由</strong><span data-en="Review possible conflicts side by side. Choose the rules to share with the model.">本机规则提示需求与旧约定的冲突。对照原文，再勾选要交给模型的知识。</span></span>
+          </button>
+          <button type="button" aria-pressed="false" data-image="templates-zh.png" data-en-alt="Workflow templates including ADR and AI-DLC" data-alt="模板中心的 ADR、AI-DLC 和实施入口">
+            <span class="n">02</span><span><strong data-en="Record the decision">把兼容方案写进决策</strong><span data-en="Draft an ADR or a five-stage AI-DLC plan. Record the trade-offs before implementation.">用 ADR 比较保留别名与直接移除的代价，也可以用 AI-DLC 分五步规划交付。</span></span>
+          </button>
+          <button type="button" aria-pressed="false" data-image="delivery-zh.png" data-en-alt="An accepted delivery needs review after rollback" data-alt="交付单在关联写入回滚后提醒重新验收">
+            <span class="n">03</span><span><strong data-en="Revisit evidence after rollback">回滚后，重新核对证据</strong><span data-en="Link each criterion to a run. Rolling back a linked change in LoopForge flags the delivery for review.">每条验收条件都能追到运行记录。在 LoopForge 回滚关联改动后，交付单会提醒复核。</span></span>
+          </button>
+          <button type="button" aria-pressed="false" data-image="knowledge-zh.png" data-en-alt="Version history for the client compatibility rule" data-alt="项目知识的兼容约定、引用记录和版本对照">
+            <span class="n">04</span><span><strong data-en="Keep the reasoning close">让下次修改有据可查</strong><span data-en="Review a retrospective, save the rule, and see which tasks used each version.">审核复盘草稿，把移除别名前要核对的条件写下来。旧任务仍能查到当时引用的版本。</span></span>
+          </button>
+        </div>
+        <figure>
+          <button class="screen" type="button" aria-label="放大工作台截图" data-label="Enlarge workspace screenshot">
+            <img src="knowledge-check-zh.png" alt="需求核对页展示三条可能的冲突和对应原文" width="1440" height="1000" loading="lazy">
+            <span><svg aria-hidden="true"><use href="#zoom"/></svg></span>
+          </button>
+          <figcaption><span id="caption">需求核对页展示三条可能的冲突和对应原文</span><span data-en="Click to enlarge">点击放大</span></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section id="start">
+      <div class="wrap install">
+        <div>
+          <div class="kicker"><span></span><span data-en="QUICK START">快速开始</span></div>
+          <h2 data-en="Run it on your machine.">在本机跑一次。</h2>
+          <p data-en="Use Git and Python 3.10+ on macOS or Linux. After setup, the demo uses a scripted model response and runs real checks on a temporary file. No API key, Docker or Redis required.">准备 Git 和 Python 3.10+。安装后，演示用预设的模型回复，在临时目录里真实修改文件并复查。无需模型密钥、Docker 或 Redis。</p>
+          <p data-en="Review the proposed fix and enter y to apply it. Press Enter without typing to reject it.">看过补丁后输入 y 并回车，结果应变为 2 + 3 = 5。直接回车会拒绝修改。</p>
+          <a class="guide" href="https://github.com/yuhangwu97/loopforge/blob/main/docs/guide.zh-CN.md"><span data-en="Read the full guide (Chinese)">阅读完整使用手册</span><svg aria-hidden="true"><use href="#out"/></svg></a>
+        </div>
+        <div class="terminal">
+          <div class="term-head"><span><svg aria-hidden="true"><use href="#shell"/></svg>macOS / Linux</span>
+            <button type="button" id="copy"><svg aria-hidden="true"><use href="#copy"/></svg><span data-en="Copy commands">复制命令</span></button>
+          </div>
+          <pre><code id="commands">git clone https://github.com/yuhangwu97/loopforge.git
+cd loopforge
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+<span>loopforge demo</span></code></pre>
+          <div class="open-web"><strong data-en="Prefer the dashboard?">想用网页工作台？</strong><p data-en="Run loopforge serve here. In another terminal, open the same directory and run .venv/bin/loopforge open.">在当前终端执行 <code>loopforge serve</code>，再从另一终端进入同一目录，执行 <code>.venv/bin/loopforge open</code>。</p></div>
+          <div id="copy-status" role="status"></div>
+        </div>
+      </div>
+    </section>
+    <div class="wrap notes">
+      <details>
+        <summary data-en="When does a workflow change my files?">什么时候会改动我的项目？</summary>
+        <p data-en="Workflows prepare a patch on a copy of tracked files and ask before applying it. Single tasks and the CLI have different write policies. Use --review with loopforge run for explicit approval. Check commands can run before approval. Only run trusted commands.">工作流在 Git 跟踪文件的副本中生成补丁，确认后才写回。单任务和 CLI 的写入方式不同，使用 <code>loopforge run</code> 时加上 <code>--review</code> 可逐轮审批。检查命令可能先于审批执行，请只运行可信命令。</p>
+      </details>
+      <details>
+        <summary data-en="What leaves my machine?">哪些内容会发送给模型？</summary>
+        <p data-en="The demo and rule-based knowledge checks need no remote model. Model steps can send the goal, relevant project context, and selected knowledge to your configured provider. Review sensitive content first.">演示和项目知识核对不调用远程模型。实际运行模型步骤时，目标、相关项目上下文和主动勾选的知识会按配置发送给模型。请先检查敏感信息。</p>
+      </details>
+    </div>
+  </main>
+  <footer>
+    <div class="wrap bar">
+      <a href="#top" class="brand"><img src="site/mark.svg" width="25" height="25" alt="">LoopForge</a>
+      <span>v0.3.0 · MIT</span>
+      <a href="https://github.com/yuhangwu97/loopforge/tree/main/examples" data-en="Examples">工作流示例</a>
+      <a href="https://github.com/yuhangwu97/loopforge/blob/main/docs/guide.zh-CN.md#api">API</a>
+      <a href="https://github.com/yuhangwu97/loopforge">GitHub</a>
+    </div>
+  </footer>
+  <dialog id="viewer" aria-label="工作台实拍" data-label="Workspace screenshot">
+    <form method="dialog"><button aria-label="关闭大图" data-label="Close screenshot"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+    <div><img alt=""></div>
+  </dialog>
+</body>
+</html>
