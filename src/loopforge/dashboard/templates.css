@@ -138,3 +138,8 @@
   .tpl-filter button { padding:6px 5px }
   .draft-facts { flex-wrap:wrap }
 }
+
+#tpl-loading { margin:10px 0 18px; font-size:13px; color:var(--accent) }
+.draft-delivery { display:flex; align-items:center; gap:8px; padding:9px 12px; margin-top:8px; background:#f2f1ff; border-radius:8px; color:#494298 }
+.draft-delivery .i { width:17px; height:17px; flex-shrink:0 }
+.draft-delivery .text-btn { margin-left:auto; font-size:12px }

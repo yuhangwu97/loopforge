@@ -125,7 +125,10 @@ def recover_interrupted() -> int:
     return recovered
 
 
-def save_loop(state: LoopState, *, register_web: bool = False):
+def save_loop(
+    state: LoopState, *, register_web: bool = False, delivery_id: str | None = None,
+    source_decision: dict[str, str] | None = None,
+):
     """Insert or update a loop."""
     with get_conn() as conn:
         if register_web:
@@ -138,6 +141,10 @@ def save_loop(state: LoopState, *, register_web: bool = False):
                 "SELECT id FROM loops WHERE id = ? AND status = 'failed'", (state.retry_of,)
             ).fetchone():
                 raise ValueError("The source run is no longer available for retry.")
+            if delivery_id or source_decision or state.retry_of:
+                from loopforge.deliveries import register_run
+
+                register_run(conn, state, delivery_id, source_decision)
         if state.status in (LoopStatus.DONE, LoopStatus.FAILED, LoopStatus.CANCELLED):
             conn.execute(
                 "UPDATE web_runs SET pid = NULL, interrupted = ? WHERE loop_id = ?",

@@ -78,6 +78,7 @@ function route() {
   syncMenu();
   window.scrollTo(0,0);
   if (view === 'tasks' && !selectedId) loadHome();
+  if (view === 'deliveries') window.deliveryDesk.load(id);
   if (view === 'projects') projectsPage.load();
   if (view === 'templates') templateCenter.load();
   if (view === 'executors') executorsPage.load();
@@ -111,16 +112,12 @@ async function refresh(force = false) {
     connection(true);
     byId('loading').hidden = true;
     if (changed || initial || force) {
-      byId('task-count').textContent = tasks.length;
-      byId('task-count').hidden = !tasks.length;
       byId('welcome').hidden = !!tasks.length;
       byId('history').hidden = !tasks.length;
       if (!tasks.length) byId('welcome').innerHTML = icon('tasks') + '<strong>' + t('还没有任务记录','No tasks yet') + '</strong><p>' +
         (window.sessionRole === 'viewer' ? t('成员发起任务后，可在这里查看进度和结果。','Shared tasks will appear here.') :
         t('启动任务后，在这里查看进度、审批修改和阅读报告。','Track progress, review changes and read results here once a task starts.')) + '</p>';
-      showAttention();
-      updateStrategies();
-      renderTable();
+      updateScope();
     } else {
       byId('tbody').querySelectorAll('time[datetime]').forEach(t => t.textContent=timeAgo(t.dateTime));
     }
@@ -129,6 +126,7 @@ async function refresh(force = false) {
     if (selectedId && (needsDetail || force || isRunning(task?.status) ||
         JSON.stringify(previous) !== JSON.stringify(task))) {
       await showDetail(selectedId);
+      if (force && selectedId) window.refreshTaskDelivery?.(selectedId);
     }
   } catch {
     if (version !== refreshId) return;
@@ -150,6 +148,7 @@ async function runDemo() {
   buttons.forEach(b => b.disabled = true);
   try {
     const task = await api('demo', {method:'POST'});
+    homeScope = 'all';
     await openTask(task.id);
   } catch (error) {
     toast(t('无法启动演示。','Could not start demo. ') + error.message, 'error');
@@ -169,16 +168,17 @@ function timeAgo(iso) {
 
 function updateStrategies() {
   const menu = byId('strategy'), previous = menu.value;
-  const values = [...new Set(tasks.map(task => task.strategy))].sort();
+  const values = [...new Set(scopedTasks().map(task => task.strategy))].sort();
   menu.replaceChildren(new Option(t('全部类型','All types'),''), ...values.map(s => new Option(strategyLabel(s),s)));
   if (values.includes(previous)) menu.value = previous;
 }
 
 function showAttention() {
   const strip = byId('attention');
-  const approvals = tasks.filter(item => item.status === 'awaiting_approval' && item.review_available);
-  const failures = tasks.filter(item => item.status === 'failed' && !item.retried_as);
-  const proposals = tasks.filter(item=>item.decision_status === 'proposed');
+  const visible = scopedTasks();
+  const approvals = visible.filter(item => item.status === 'awaiting_approval' && item.review_available);
+  const failures = visible.filter(item => item.status === 'failed' && !item.retried_as);
+  const proposals = visible.filter(item=>item.decision_status === 'proposed');
   const item = approvals.at(-1) || proposals.at(-1) || failures[0];
   strip.hidden = !item || window.sessionRole !== 'owner';
   if (strip.hidden) return;
@@ -235,7 +235,7 @@ function taskRow(item) {
 function renderTable() {
   const query = byId('search').value.toLowerCase().trim();
   const strategy = byId('strategy').value, status = byId('status').value || 'all';
-  const matches = tasks.filter(item => (!strategy || strategy === item.strategy) &&
+  const matches = scopedTasks().filter(item => (!strategy || strategy === item.strategy) &&
     (!query || [item.id,item.name,item.last_action,item.target_path,decisionLabel(item),item.decision_status,taskProject(item),strategyLabel(item.strategy),
       displayTaskName(item)].some(v => v?.toLowerCase().includes(query))));
   const belongs = (item,key) => key === 'all' || statusGroup(item.status) === key;
@@ -373,6 +373,7 @@ function initDashboard() {
   byId('reload').onclick = async () => {
     byId('reload').disabled = true;
     if (view === 'tasks' && !selectedId) await loadHome();
+    if (view === 'deliveries') await window.deliveryDesk.load(location.hash.split('/')[1]);
     if (view === 'projects') await projectsPage.load();
     if (view === 'templates') await templateCenter.load();
     if (view === 'executors') executorsPage.load();

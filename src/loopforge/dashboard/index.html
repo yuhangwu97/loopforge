@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/assets/timeline.css">
 <link rel="stylesheet" href="/assets/changes.css">
 <link rel="stylesheet" href="/assets/lifecycle.css">
+<link rel="stylesheet" href="/assets/deliveries.css">
 </head>
 <body>
 <form id="signin" hidden>
@@ -39,6 +40,7 @@
   <nav aria-label="Main navigation">
     <p class="eyebrow">Workspace</p>
     <a class="nav-item" href="#tasks" data-view="tasks" title="Tasks"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#tasks"/></svg><span>Tasks</span><small id="task-count" hidden></small></a>
+    <a class="nav-item" href="#deliveries" data-view="deliveries" title="Deliveries"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#deliveries"/></svg><span>Deliveries</span></a>
     <a class="nav-item" href="#projects" data-view="projects" title="Projects"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#projects"/></svg><span>Projects</span></a>
     <a class="nav-item" href="#templates" data-view="templates" title="Templates"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#templates"/></svg><span>Templates</span></a>
     <a class="nav-item" href="#workflows" data-view="workflows" title="Workflows"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg><span>Workflows</span></a>
@@ -70,6 +72,7 @@
   </header>
   <div id="offline" role="alert" hidden>Can’t reach LoopForge. Showing the last update. <button class="text-btn" onclick="refresh()">Try again</button></div>
 
+  <section class="content hidden" id="view-deliveries"></section>
   <section class="content hidden" id="view-projects"></section>
   <section class="content hidden" id="view-templates"></section>
   <section class="content hidden" id="view-executors"></section>
@@ -98,6 +101,10 @@
       </div>
       <p id="access-note"></p>
       <div id="launcher" aria-live="polite"><div class="launcher-loading">Loading projects…</div></div>
+      <div id="home-scope" hidden>
+        <div role="group" aria-label="Project scope"><button data-scope="current">Current project</button><button data-scope="all">All projects</button></div>
+        <a class="text-btn" href="#deliveries"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#deliveries"/></svg>Deliveries<svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></a>
+      </div>
       <div id="attention" hidden></div>
       <p id="loading" role="status">Loading tasks…</p>
       <div id="welcome" hidden></div>
@@ -274,6 +281,7 @@
 <script src="/assets/templates.js"></script>
 <script src="/assets/projects.js"></script>
 <script src="/assets/executors.js"></script>
+<script src="/assets/deliveries.js"></script>
 <script src="/assets/access.js"></script>
 <script>boot()</script>
 </body>

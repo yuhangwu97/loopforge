@@ -228,6 +228,45 @@ function roundPanel(round, workflow) {
     </div></details>`;
 }
 
+// Refresh links on navigation or explicit changes. Live progress rerenders reuse the same request.
+let taskDelivery;
+async function refreshTaskDelivery(id) {
+  const entry = taskDelivery;
+  if (!entry || entry.id !== id || selectedId !== id || entry.pending) return;
+  entry.pending = true;
+  try {
+    entry.data = await api('loops/'+encodeURIComponent(id)+'/delivery');
+  } catch (error) {
+    entry.data = {error:error.message};
+  } finally {
+    entry.pending = false;
+    drawTaskDelivery(entry);
+  }
+}
+
+function drawTaskDelivery(entry) {
+  const bar = byId('run-delivery');
+  if (!bar || entry !== taskDelivery || entry.id !== selectedId || !entry.data) return;
+  const {delivery_id:id,title,source_id:source,children,error} = entry.data;
+  const taskLink = (taskId,caption) => `<a class="text-btn" href="#tasks/${encodeURIComponent(taskId)}">${esc(caption)} ${icon('arrow')}</a>`;
+  if (error) {
+    bar.innerHTML = `<span>${esc(error)}</span> <button class="text-btn">${t('重试','Retry')}</button>`;
+    bar.querySelector('button').onclick = () => refreshTaskDelivery(entry.id);
+    return;
+  }
+  const parts = [];
+  if (id) {
+    parts.push(`<a class="text-btn" href="#deliveries/${encodeURIComponent(id)}">${icon('tasks')}${t('交付单','Delivery')} · ${esc(title || id)}</a>`);
+  } else if (window.sessionRole === 'owner') {
+    parts.push(`<button class="text-btn">${icon('plus')}${t('关联到交付单','Link to delivery')}</button>`);
+  }
+  if (source) parts.push(taskLink(source,t('来源决策','Source decision')+' · ADR-'+source));
+  for (const child of children || []) parts.push(taskLink(child,t('后续任务','Follow-up')+' · '+child));
+  bar.innerHTML = parts.join('');
+  const attach = bar.querySelector('button');
+  if (attach) attach.onclick = () => window.deliveryDesk.attachTask(entry.loop);
+}
+
 function renderDetail(loop) {
   const demo = loop.web_kind === 'demo' || (!loop.web_kind && loop.config.llm_model === 'offline');
   const workflow = loop.config.strategy === 'workflow';
@@ -236,6 +275,7 @@ function renderDetail(loop) {
   const name = displayTaskName({name:loop.config.name,strategy:loop.config.strategy,web_kind:loop.web_kind});
   let html = `<a class="text-btn return" href="#tasks">${icon('back')}${t('全部任务','All tasks')}</a>
     <div class="heading"><h1>${esc(name)}</h1>${loop.interrupted ? `<span class="badge failed">${t('已中断','Interrupted')}</span>` : badge(loop.status)}</div>
+    ${['workflow','task'].includes(loop.web_kind) ? '<div id="run-delivery"></div>' : ''}
     <div class="run-layout"><div class="run-body">`;
   if (!workflow && meta.goal) html += `<div class="task-goal"><strong>${t('任务目标','Goal')}</strong>${esc(meta.goal)}</div>`;
   if (review) html += reviewPanel(loop, demo, workflow);
@@ -272,6 +312,12 @@ function renderDetail(loop) {
   panel.dataset.review = review?.id || '';
   for (const d of panel.querySelectorAll(logItems)) {
     if (opened.has(d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, ''))) d.open = true;
+  }
+  if (byId('run-delivery')) {
+    if (taskDelivery?.id !== loop.id) taskDelivery = {id:loop.id};
+    taskDelivery.loop = loop;
+    if (taskDelivery.data) drawTaskDelivery(taskDelivery);
+    else refreshTaskDelivery(loop.id);
   }
   window.bindLifecycle(loop);
   window.bindChanges(loop);

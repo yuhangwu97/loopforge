@@ -340,7 +340,7 @@ const workflowEditor = (() => {
     if (!response.ok) {
       const detail = Array.isArray(body.detail) ? body.detail.map(e =>
         e.loc.slice(1).join('.') + ' · ' + e.msg).join('\n') : body.detail;
-      throw new Error(detail || response.statusText);
+      throw new Error(apiError(detail || response.statusText,response.status));
     }
     return body;
   }
@@ -483,8 +483,31 @@ const workflowEditor = (() => {
       if (list.length) menu.append(group);
     }
   }
+  // Only the active draft may carry a relationship. Keep it out of YAML and saved templates.
+  const sourceBar = document.createElement('div');
+  sourceBar.id = 'wf-origin';
+  byId('project-picker').after(sourceBar);
+  let origin;
+  function setOrigin(context,target) {
+    origin = context ? {...context,target} : null;
+    sourceBar.hidden = !origin;
+    sourceBar.replaceChildren();
+    if (!origin) return;
+    const id = origin.delivery_id, source = origin.source_decision?.loop_id;
+    sourceBar.innerHTML = `${id ? `<a class="text-btn" href="#deliveries/${encodeURIComponent(id)}">
+      ${icon('tasks')}${t('交付单','Delivery')} · ${esc(origin.title || id)}</a>` : ''}
+      ${source ? `<a class="text-btn" href="#tasks/${encodeURIComponent(source)}">${icon('book')}${t('来源决策','Source')} · ADR-${esc(source)}</a>` : ''}
+      <button type="button" class="text-btn">${t('解除草稿关联','Unlink draft')}</button>`;
+    sourceBar.querySelector('button').onclick = () => {
+      setOrigin();
+      toast(t('已解除本次运行的关联，草稿内容保持不变。','Draft unlinked. Its contents have not changed.'));
+    };
+  }
   function load(value,undo=false) {
-    if(!undo) {history=[];future=[];canvasMode=!!value.dag;}
+    if (!undo) {
+      setOrigin();
+      history=[]; future=[]; canvasMode=!!value.dag;
+    }
     detachRun();
     latestField=null;
     canvas.reset();
@@ -805,7 +828,7 @@ const workflowEditor = (() => {
     if(index>=0 && !confirm(t('此浏览器已有同名工作流，确认覆盖？','Replace the saved workflow with this name?'))) return;
     items[index<0?items.length:index] = spec;
     writeLibrary('workflows', items);
-    dirty=false; library(); note(t('工作流已保存在此浏览器中，不包含仓库路径。','Saved in this browser. Repository paths are not saved.'),true);
+    dirty=false; library(); note(t('工作流已保存在此浏览器中，不包含仓库路径和交付关联。','Saved in this browser without the repository path or delivery links.'),true);
     toast(t('工作流已保存','Workflow saved'),'success');
   });
   el('yaml').onclick = guard(async () => {
@@ -839,6 +862,12 @@ const workflowEditor = (() => {
       el('target').focus();
       throw new Error(t('请选择项目或填写 Git 仓库根目录。','Choose the Git repository root.'));
     }
+    if (origin) {
+      if (body.target !== origin.target) throw Error(t('该草稿已关联原仓库。请恢复原项目或先解除草稿关联。',
+        'This draft belongs to the original repository. Restore that project or unlink the draft first.'));
+      body.delivery_id = origin.delivery_id;
+      body.source_decision = origin.source_decision;
+    }
     el('run').disabled = true;
     try {
       const run=await request('workflows/run',body);
@@ -870,7 +899,7 @@ const workflowEditor = (() => {
   return {
     hasUnsavedChanges:()=>dirty || dirtyRole || el('code').open,
     saved,
-    openDraft(value,target) {
+    openDraft(value,target,context=null) {
       if (dirty && !confirm(t('替换编辑器中未保存的工作流？','Replace unsaved workflow edits?'))) return false;
       // Never carry over extra untracked files from an unrelated project.
       el('target').value = target;
@@ -878,6 +907,7 @@ const workflowEditor = (() => {
       document.querySelector('.wf-include').open = false;
       needsProject = !target;
       load(value);
+      setOrigin(context,target);
       dirty = true;
       canvasMode = Boolean(value.dag) || new Set(value.steps.map(s => s.name)).size === value.steps.length && value.steps.length <= 200;
       switchView('workflows');

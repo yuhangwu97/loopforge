@@ -72,7 +72,10 @@ class LoopWorker:
         # Dispatch to Celery (non-blocking)
         run_loop_task.delay(state.id)
 
-    def run_in_process(self, engine: LoopEngine) -> str:
+    def run_in_process(
+        self, engine: LoopEngine, *, delivery_id: str | None = None,
+        source_decision: dict[str, str] | None = None,
+    ) -> str:
         """Run the loop in this process (fallback mode)."""
         from loopforge.workflow import WorkflowEngine
 
@@ -90,7 +93,9 @@ class LoopWorker:
                 # A later service may be started from a different working directory.
                 state.config.target.path = str(Path(state.config.target.path).absolute())
         try:
-            save_loop(state, register_web=True)
+            save_loop(
+                state, register_web=True, delivery_id=delivery_id, source_decision=source_decision
+            )
         except sqlite3.IntegrityError:
             # Duplicate clicks and races across workers must not schedule a second execution.
             original = load_loop(state.retry_of) if state.retry_of else None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from loopforge import __version__, changes, decisions
+from loopforge import __version__, changes, decisions, deliveries
 from loopforge.access import init_access, workspace_access
 from loopforge.access import router as auth
 from loopforge.db import delete_loop, init_db, list_loops, load_loop
@@ -43,6 +44,7 @@ async def lifespan(app):
     init_db()
     decisions.init_decisions()
     init_projects()
+    deliveries.init_deliveries()
     get_worker().recover_interrupted()
     try:
         yield
@@ -69,6 +71,7 @@ app.include_router(executors)
 app.include_router(recovery)
 app.include_router(changes.router)
 app.include_router(decisions.router)
+app.include_router(deliveries.router)
 app.include_router(workflows)
 app.mount(
     "/assets",
@@ -220,7 +223,12 @@ async def remove_loop(loop_id: str) -> dict:
     worker = get_worker()
     if worker.active(loop_id):
         raise HTTPException(409, "Stop the task before deleting it")
-    delete_loop(loop_id)
+    try:
+        delete_loop(loop_id)
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            409, "This run is linked to a delivery or is the source of an implementation."
+        ) from None
     changes.discard(loop_id)
     return {"status": "deleted"}
 

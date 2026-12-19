@@ -1,14 +1,16 @@
 <h1 align="center">LoopForge</h1>
-<p align="center"><strong>用测试驱动 AI 修复，在写回项目之前检查每一处改动</strong></p>
+<p align="center"><strong>面向个人与小团队的本机 AI 研发交付工作台</strong></p>
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.3.0-blue" alt="Version 0.3.0">
   <img src="https://img.shields.io/badge/python-3.10+-green" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/license-MIT-brightgreen" alt="MIT License">
 </p>
 
-LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
+在已有 Git 仓库上使用 Codex 或 Claude Code 时，一项需求可能经历多次规划、改动和复查。LoopForge 用一张交付单把验收条件、架构决策、运行结果和补丁连起来。写回之前可以检查差异，写回之后可以追溯判断依据。通过 LoopForge 回滚关联改动时，原验收会标为需复核。
 
-- **上手**　[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [快速检查](#python-快速检查) · [AI 编排与模板](#ai-编排与模板) · [AI-DLC 与 ADR](#ai-dlc-与-adr) · [配置执行器](#模型与执行器配置)
+可以先试一次免密钥演示，也可以保留现有 CLI、YAML 和工作流用法。交付单按需使用。项目记录保存在本地，调用模型时会按配置发送目标和相关上下文。详见[产品定位与竞品取舍](docs/product-positioning.zh-CN.md)。
+
+- **上手**　[安装与试跑](#免-key-试跑) · [首次登录](#首次登录与成员权限) · [接入项目](#连接-git-项目) · [交付单](#按需求跟踪交付) · [快速检查](#python-快速检查) · [AI 编排与模板](#ai-编排与模板) · [AI-DLC 与 ADR](#ai-dlc-与-adr) · [配置执行器](#模型与执行器配置)
 - **运行**　[创建任务](#在网页上创建任务) · [执行时间线](#执行时间线) · [变更对比与回滚](#变更对比与回滚) · [失败恢复](#从失败步骤重试) · [网页编辑器](#可视化工作流) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作)
 - **参考**　[示例索引](#示例索引) · [MCP Server](#mcp-server) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)
 
@@ -19,6 +21,7 @@ LoopForge 把检查命令、代码修改、复查和审批串成可重复执行�
 | 我想做什么 | 从这里开始 | 什么时候修改原项目 |
 |---|---|---|
 | 先体验一次失败、审批和复查 | 工作台 **体验审批流程** 或 `loopforge demo` | 只修改临时示例，结束后清理 |
+| 跟踪一项需求的方案、执行和验收 | [交付单](#按需求跟踪交付) | 建单、关联和验收均不写仓库。实施工作流需另行运行和审批写回 |
 | 查看 Python 版本、语法和文件数 | [Python 快速检查](#python-快速检查) | 在离线 Docker 副本中检查，无需模型，不写回 |
 | 用一句话生成步骤，或者挑一个现成模板 | 工作台 [AI 编排与模板](#ai-编排与模板) | 先预览，再确认运行。有补丁时还要单独批准写回 |
 | 让模型处理一个目标 | 工作台 [新建 AI 任务](#在网页上创建任务) | 默认逐次审批，批准后直接修改目标文件 |
@@ -83,7 +86,21 @@ loopforge demo
 
 接入后工作台自动选中新项目。项目卡片显示路径、分支、最新提交和工作区状态。**重命名** 只改显示名，**断开关联** 会保留磁盘文件和历史任务。项目不可用时先检查路径和 Git 权限。仓库已被替换时，核对目录后断开关联并重新接入。
 
-### Python 快速检查
+### 按需求跟踪交付
+
+在工作台选择 **当前项目**，待办、任务计数、搜索和分页会一起切换。**全部项目** 可找回演示或其他仓库的记录。通过项目卡片上的 **查看交付单** 进入对应项目，或打开侧栏的 [交付单](http://127.0.0.1:8848/#deliveries)。
+
+1. **写下目标。** 所有者新建交付单，选择仓库，描述改动和必须保留的行为。每行一项验收条件，最多 12 项。目标和条件建单后固定，范围变化时新建交付单。
+2. **选择起点。** 简单修改直接选「实施需求」，需要比较方案时选 ADR，跨阶段规划选 AI-DLC。也能发起 Python 项目体检或关联同仓库已有的 Web 任务。模型步骤在确认运行时才调用模型。
+3. **跟踪每次尝试。** 工作流从交付单进入模板或画布后保留来源。通过已接受的 ADR 启动实施，会同时记录提案版本和原交付单。可从任务详情双向跳转。调整草稿的目标仓库时，先解除草稿关联。YAML 和保存的模板不携带交付关系。
+4. **逐项验收。** 任务完成后，检查每项条件，选择对应的执行记录并填写实际结果。可在新标签页核对原记录。纯文档、失败、中断或已回滚的任务不能作为验收证据。工具校验任务状态和归属，业务结果由工作区所有者判断。工作区成员均可查看交付单。
+5. **导出或复核。** Markdown 包含条件、相关任务、决策、已记录用量和人工结论。导出前请检查其中的项目资料。链接需要访问原工作区。重新打开会保留上次验收及重开原因。
+
+下图展示演练仓库的一次真实回滚。即使此前已验收，通过 LoopForge 撤销同单关联写入后，交付单也会变为 **需复核**。手工修改文件、外部 Git 回退、远程合入和部署状态仍需单独核对。
+
+![Harbor 演练项目回滚后，交付单保留原验收证据并提示复核](docs/delivery-zh.png)
+
+## Python 快速检查
 
 1. 所有者或操作员在工作台选中项目，点 **Python 快速检查**，也可以从项目卡片进入。系统先探测 Docker 和本机沙箱镜像，此时不会启动容器。缺少镜像时按 [Docker 检查沙箱](#docker-检查沙箱) 准备，再点 **重新检查环境**。
 2. 核对项目路径，展开 **查看 4 条检查命令**，点 **开始检查** 才会运行。第一步读取 Python 版本，第二、三步并行进行语法编译检查和 `.py` 文件计数，第四步汇总报告。
@@ -139,7 +156,7 @@ LoopForge 参考 [AI-DLC 的五个阶段](https://awslabs.github.io/aidlc-workfl
 
 1. 在工作台搜索 `ADR`，打开任务，默认先看 **架构决策**。完成 5 步表示文档已生成，实施计划和上线清单仍需人工核对。
 2. 按 [ADR 评审流程](https://docs.aws.amazon.com/prescriptive-guidance/latest/architectural-decision-records/adr-process.html)，提案初始为 **待人工评审**。只有工作区所有者能填写理由并接受或拒绝。结论与提案内容版本绑定，记录评审人和时间。每份提案只能评审一次。重新决策时新建提案并引用此前的 ADR 编号。
-3. **下载本篇** 或 **合并下载** 可导出 Markdown。文首附当前评审记录，后面保留模型原文。原文中的 `Proposed` 是提案生成时的状态。删除任务也会删除评审记录，请先下载留档。
+3. **下载本篇** 或 **合并下载** 可导出 Markdown。文首附当前评审记录，后面保留模型原文。原文中的 `Proposed` 是提案生成时的状态。可删除的任务在删除时会一并清除评审记录，请先下载留档。已关联交付单或已有实施任务引用的决策受删除保护。
 4. 接受后可点 **基于决策编排实施**，在画布检查项目、目标、模型和命令。默认只检查 Python 语法，应替换成符合实际需求的检查。需要另外确认运行和批准写回。接受提案本身不会修改仓库或部署。
 
 ## 模型与执行器配置
@@ -907,6 +924,13 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `DELETE` | `/api/v1/auth/members/{id}` | 撤销成员密钥与会话 |
 | `GET` / `POST` | `/api/v1/projects` | 查看项目，`?brief=true` 跳过状态扫描。新增传 `path` 或 `url`，可附 `name` |
 | `PATCH` / `DELETE` | `/api/v1/projects/{id}` | 提交 `name` 改名或断开关联 |
+| `GET` / `POST` | `/api/v1/deliveries` | 所有成员可查看，Owner 创建时提交 `project_id`、`title`、`goal`、`criteria` 字符串数组 |
+| `GET` | `/api/v1/deliveries/{id}` | 关联任务、阻塞事项、当前验收和历史记录，`eligible` 表示可选证据 |
+| `POST` | `/api/v1/deliveries/{id}/runs` | Owner 提交 `loop_id` 关联同仓库 Web 任务 |
+| `DELETE` | `/api/v1/deliveries/{id}/runs/{loop_id}` | 解除关联，保留任务与代码 |
+| `POST` | `/api/v1/deliveries/{id}/accept` | Owner 按条件顺序提交 `evidence` 数组，每项包含 `loop_id` 与 `note` |
+| `POST` | `/api/v1/deliveries/{id}/reopen` | Owner 提交 `reason` 重新打开，保留历史验收 |
+| `GET` | `/api/v1/loops/{id}/delivery` | 查询所属交付单、来源决策及后续任务 |
 | `GET` | `/api/v1/executors` | 执行器、默认模型与密钥来源 |
 | `POST` / `DELETE` | `/api/v1/executors/models` | 添加模型传 JSON 字段 `id`，移除时用查询参数 `id` |
 | `PUT` / `DELETE` | `/api/v1/executors/default` | 提交 `id` 设为默认，或恢复环境默认值 |
@@ -918,7 +942,7 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `POST` | `/api/v1/workflows/plan` | Owner [从目标生成工作流草稿](#从目标生成工作流草稿)，不启动工作流 |
 | `POST` | `/api/v1/workflows/import` | 解析并验证 `yaml_text` |
 | `POST` | `/api/v1/workflows/validate` | 校验工作流 JSON 并输出 YAML |
-| `POST` | `/api/v1/workflows/run` | 提交 `workflow`、`target` 和可选的 `include`、`resume` |
+| `POST` | `/api/v1/workflows/run` | 提交 `workflow`、`target` 和可选的 `include`、`resume`。Owner 可另传 `delivery_id`、`source_decision`（含 `loop_id`、`revision`） |
 | `POST` | `/api/v1/demo` | 创建免 Key 演示 |
 | `POST` | `/api/v1/loops` | 创建任务 |
 | `POST` | `/api/v1/loops/{id}/review` | 批准或拒绝当前补丁 |
@@ -931,7 +955,7 @@ Owner 在任务列表找到 `status=awaiting_approval` 且 `review_available=tru
 | `POST` | `/api/v1/loops/{id}/resume` | 继续当前服务已暂停的任务 |
 | `POST` | `/api/v1/loops/{id}/retry` | Owner 核对后传 `{"confirm":true}`，返回后续任务 `id` 与是否复用 `reused`。详情含 `retry_of`、`retried_as` 关联 |
 | `POST` | `/api/v1/loops/{id}/stop` | 停止 |
-| `DELETE` | `/api/v1/loops/{id}` | 删除任务及其时间线、评审和变更记录，不撤销文件修改 |
+| `DELETE` | `/api/v1/loops/{id}` | 删除任务及其时间线、评审和变更记录，不撤销文件修改。已关联交付单或作为实施依据的任务返回 409 |
 | `GET` | `/api/v1/loops/{id}/events` | Owner 订阅当前服务进程的 SSE 事件流 |
 | `POST` | `/api/v1/webhook/github` | 仅供可信、已鉴权的调用方触发已在本地准备好目录的 PR 任务 |
 | `GET` | `/api/v1/strategies` | 可用策略列表 |
@@ -1010,6 +1034,7 @@ src/loopforge/
 ├── planner.py           AI 或本地规则生成工作流草稿
 ├── lifecycle.py         AI-DLC 和独立 ADR 规划模板
 ├── decisions.py         提案版本校验与人工评审
+├── deliveries.py        项目交付单、决策来源和验收证据
 ├── timeline.py          记录执行中的步骤和轮次
 ├── changes.py           Web 任务写入记录、变更对比和回滚
 ├── recovery.py          失败与中断后的重试

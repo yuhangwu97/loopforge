@@ -125,3 +125,14 @@
   .sidebar-nav { flex-wrap:wrap; }
   .sidebar { flex-shrink:0; }
 }
+
+#wf-origin,#run-delivery:not(:empty) { display:flex; align-items:center; flex-wrap:wrap; gap:8px 18px; overflow-wrap:anywhere }
+#wf-origin { background:#f3f2ff; margin:13px 28px 0; padding:10px 14px; border-radius:9px }
+#wf-origin button { margin-left:auto; color:var(--text-secondary) }
+#run-delivery:not(:empty) { margin:-11px 0 20px; font-size:12px; color:var(--text-secondary) }
+#wf-origin .text-btn,#run-delivery .text-btn { font-size:12px; text-align:left; white-space:normal }
+#wf-origin .i,#run-delivery .i { flex-shrink:0 }
+@media(max-width:760px) {
+  #wf-origin { margin-inline:14px }
+  #wf-origin button { margin-left:0 }
+}

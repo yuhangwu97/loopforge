@@ -32,6 +32,7 @@ window.projectsPage = (() => {
           <div>${icon('branch')}<strong>${esc(item.branch || 'HEAD')}</strong><code>${esc(item.commit)}</code></div>
           <p>${esc(item.summary || t('暂无提交说明','No commit message'))}</p>
         </div>` : `<p class="project-warning">${esc(apiError(item.error))}</p>`}
+      <button class="text-btn project-deliveries" data-action="deliveries">${icon('deliveries')}${t('查看交付单','View deliveries')}${icon('arrow')}</button>
       ${item.available && canRun() ? `
         <footer>
           ${owner() ? `<button class="btn btn-sm btn-primary" data-action="task">${icon('plus')}${t('新建 AI 任务','New AI task')}</button>` : ''}
@@ -41,6 +42,7 @@ window.projectsPage = (() => {
     el.onclick = event => {
       const action = event.target.closest('button')?.dataset.action;
       if ((action === 'rename' || action === 'remove') && owner()) return editProject(action,item);
+      if (action === 'deliveries') return window.deliveryDesk.project(item.id);
       if (!item.available || !canRun()) return;
       if (action === 'check') return quickCheck(item);
       if (action === 'task' && owner()) {

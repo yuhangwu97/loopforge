@@ -1,4 +1,42 @@
-// Project selection is a launcher preference. History always includes the whole workspace.
+// The project scope applies to pending reviews, task counts and history together.
+let homeScope = 'current';
+function projectForTask(task) {
+  if (!task.target_path || task.web_kind === 'demo') return null;
+  return homeProjects.find(p=>task.target_path === p.path ||
+    task.target_path.startsWith(p.path+'/') || task.target_path.startsWith(p.path+'\\'));
+}
+function scopedTasks() {
+  if (homeScope==='all' || !preferredProject()) return tasks;
+  return tasks.filter(task=>projectForTask(task)?.id === homeProjectId);
+}
+function updateScope(reset=false) {
+  const scope = byId('home-scope');
+  scope.hidden = !preferredProject();
+  scope.querySelector('a').onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    deliveryDesk.project(homeScope==='current' ? homeProjectId : '');
+  };
+  for (const button of scope.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed',String(homeScope===button.dataset.scope));
+    button.onclick = () => { homeScope = button.dataset.scope; updateScope(true); };
+  }
+  if (reset) {
+    byId('strategy').value = byId('search').value = '';
+    byId('status').value = 'all';
+    page = 0;
+  }
+  const count = scopedTasks().length;
+  byId('task-count').textContent = count;
+  byId('task-count').hidden = !count;
+  byId('no-results').firstChild.textContent = !count && homeScope==='current'
+    ? t('当前项目暂无任务，切换到全部项目可查看其他记录。','No runs in this project. Switch to All projects to see other runs.')
+    : t('没有符合条件的任务。','No tasks match your filters.');
+  byId('clear').hidden = !count;
+  showAttention();
+  updateStrategies();
+  renderTable();
+}
 let homeProjects = [];
 let homeProjectId = '';
 let homeRequest = 0;
@@ -8,6 +46,7 @@ function preferredProject() {
 }
 
 function rememberProject(id) {
+  if (id !== homeProjectId) homeScope = 'current';
   homeProjectId = id;
   try { localStorage.setItem('loopforge.lastProject',id); } catch { /* ephemeral preference */ }
 }
@@ -15,7 +54,7 @@ function rememberProject(id) {
 function taskProject(task) {
   if (task.web_kind === 'demo') return t('临时演示','Demo');
   const target = task.target_path || '';
-  const project = homeProjects.find(p => target === p.path || target.startsWith(p.path + '/') || target.startsWith(p.path + '\\'));
+  const project = projectForTask(task);
   return project?.name || target.split(/[\\/]/).filter(Boolean).pop() || '';
 }
 
@@ -30,7 +69,7 @@ async function loadHome() {
     if (!list.some(p => p.available && p.id === homeProjectId)) homeProjectId = list.find(p => p.available)?.id || '';
     homeProjects = list.sort((a,b) => b.path.length - a.path.length);
     drawLauncher();
-    if (tasks.length) renderTable();
+    updateScope();
   } catch (err) {
     if (token !== homeRequest) return;
     byId('launcher').innerHTML = `<div class="project-warning">${esc(err.message)}
@@ -73,6 +112,7 @@ function drawLauncher() {
     if (select) select.onchange = () => {
       rememberProject(select.value);
       drawLauncher();
+      updateScope(true);
       byId('home-project')?.focus();
     };
   } else {

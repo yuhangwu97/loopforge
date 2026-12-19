@@ -9,6 +9,7 @@ import yaml
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from loopforge.deliveries import DecisionRef
 from loopforge.llm.providers.cli import COMMANDS, executable
 from loopforge.paths import check_workspace
 from loopforge.planner import PlanRequest, draft
@@ -29,6 +30,8 @@ class RunSpec(BaseModel):
     target: str = Field(min_length=1)
     include: list[str] = Field(default_factory=list)
     resume: str | None = None
+    delivery_id: str | None = Field(default=None, min_length=1, max_length=64)
+    source_decision: DecisionRef | None = None
 
 
 @router.get("/sandbox")
@@ -71,6 +74,8 @@ async def run(req: RunSpec, request: Request):
     if not req.target.strip():
         raise HTTPException(422, "Choose a Git repository root")
     target = Path(req.target)
+    if (req.delivery_id or req.source_decision) and request.state.member["role"] != "owner":
+        raise HTTPException(403, "This action requires the workspace owner.")
     if request.state.member["role"] == "operator":
         spec = req.workflow
         if (
@@ -93,7 +98,10 @@ async def run(req: RunSpec, request: Request):
             tuple(req.include),
             web=True,
         )
-        run_id = get_worker().run_in_process(engine)
+        run_id = get_worker().run_in_process(
+            engine, delivery_id=req.delivery_id,
+            source_decision=req.source_decision.model_dump() if req.source_decision else None,
+        )
     except (OSError, ValueError, RuntimeError) as exc:
         raise HTTPException(422, str(exc)) from exc
     return {"id": run_id}
