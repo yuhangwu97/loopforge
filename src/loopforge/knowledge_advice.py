@@ -45,7 +45,7 @@ _ACTIONS = (
 _NEGATIVE = re.compile(
     r"(?:禁止|不允许|不得|无需|不能|不可|不要|严禁|避免|切勿|不再|不|"
     r"\b(?:never|not|avoid|forbid|without|disable|disallow|prohibit)\b)\s*"
-    r"(?:直接|擅自|随意|继续|再|强制|自动|默认|对外|在此|以任何方式)?\s*$"
+    r"(?:直接|擅自|随意|继续|再|强制|默认|对外|在此|以任何方式)?\s*$"
 )
 _VERBS = re.compile(
     r"导出|导入|上传|下载|展示|显示|发送|同步|公开|分享|泄露|访问|读取|暴露|提交|合并|发布|部署|"
@@ -94,6 +94,14 @@ def _snippets(text):
             yield part[pos : pos + 280]
 
 
+def _actions(text):
+    for key, pattern, sign in _SIGNALS:
+        for hit in pattern.finditer(text):
+            yield key, hit, sign
+    for hit in _VERBS.finditer(text):
+        yield "verb-" + _EQUIVALENTS.get(hit[0], hit[0]), hit, 1
+
+
 def _clauses(text):
     for snippet in _snippets(text):
         for clause in re.split(r"[,，]", snippet):
@@ -101,15 +109,17 @@ def _clauses(text):
             if not clause:
                 continue
             low = clause.lower()
-            signals = {}
-            for key, pattern, sign in _SIGNALS:
-                for hit in pattern.finditer(low):
-                    direction = -sign if _NEGATIVE.search(low[: hit.start()]) else sign
-                    signals.setdefault(key, set()).add(direction)
-            for hit in _VERBS.finditer(low):
-                verb = _EQUIVALENTS.get(hit[0], hit[0])
-                sign = -1 if _NEGATIVE.search(low[: hit.start()]) else 1
-                signals.setdefault("verb-" + verb, set()).add(sign)
+            signals, objects = {}, {}
+            # “禁止自动引用” constrains the mode, not every use of “引用”.
+            # Keep the direct object as well: two rules about one template
+            # may require it to store steps but forbid storing project links.
+            for key, hit, sign in _actions(low):
+                direction = -sign if _NEGATIVE.search(low[: hit.start()]) else sign
+                signals.setdefault(key, set()).add(direction)
+                if key in ("retention", "switch") or key.startswith("verb-"):
+                    tail = _FILLER.sub(" ", low[hit.end() :])
+                    objects.setdefault(key, set()).update(_terms(_VERBS.sub(" ", tail)))
+
             if not signals:
                 continue
             # Require a shared subject independent of the opposing verbs.
@@ -118,7 +128,7 @@ def _clauses(text):
                 subject = pattern.sub(" ", subject)
             terms = _terms(_FILLER.sub(" ", subject))
             if terms:
-                yield clause, terms, signals
+                yield clause, terms, signals, objects
 
 
 def _matches(terms, text, count=3):
@@ -145,26 +155,32 @@ def _matches(terms, text, count=3):
 
 
 def _conflicts(goal_by_term, text):
-    # A single chapter may cover several changes. Keep one excerpt per distinct request.
-    reported = set()
-    for evidence, terms, signals in _clauses(text):
+    # A chapter may cover several changes. Prefer the most specific excerpt
+    # for each request, even if a less relevant rule appears earlier.
+    best = {}
+    for evidence, terms, signals, objects in _clauses(text):
         candidates = {i: item for term in terms for i, item in goal_by_term.get(term, ())}
         for i in sorted(candidates):
-            request, subjects, intent = candidates[i]
-            if request in reported:
+            request, subjects, intent, targets = candidates[i]
+            common = terms & subjects
+            if request in best and len(common) <= best[request][0]:
                 continue
             for key, polarity in signals.items():
                 other = intent.get(key)
                 if not other or len(polarity) != 1 or len(other) != 1 or polarity == other:
                     continue
-                reported.add(request)
-                yield {
+                left, right = objects.get(key), targets.get(key)
+                if left and right and left.isdisjoint(right):
+                    continue
+                best[request] = len(common), {
                     "request": request,
                     "evidence": evidence,
-                    "matched": _matches(terms & subjects, evidence),
+                    "matched": _matches(common, evidence),
                     "reason": "restriction" if key.startswith("verb-") else key,
                 }
                 break
+    for _, result in best.values():
+        yield result
 
 
 def _score(entry, query, uses):
