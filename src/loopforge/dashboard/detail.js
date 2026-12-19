@@ -36,7 +36,15 @@ function checkOutput(label, code, output) {
   return `<div class="check"><strong>${esc(label)}</strong>${status}<pre>${esc(output || t('无输出','No output'))}</pre></div>`;
 }
 
+function reportsOnly(loop) {
+  const steps = loop.config.metadata.workflow?.steps;
+  return loop.config.strategy === 'workflow' && steps?.length && steps.every(s=>s.output && s.prompt);
+}
+
 function checkEnvironment(loop) {
+  if (reportsOnly(loop)) {
+    return t('仅生成文档','Documents only');
+  }
   return loop.config.constraints.sandbox ? t('离线 Docker','Docker · offline') : t('本机终端','Host shell');
 }
 
@@ -103,6 +111,8 @@ function isProjectHealth(loop) {
 }
 
 function workflowReport(loop) {
+  const lifecycle = window.lifecyclePanel(loop);
+  if (lifecycle) return lifecycle;
   const meta = loop.config.metadata;
   const files = Object.entries(meta.artifacts || {});
   const health = isProjectHealth(loop);
@@ -136,9 +146,11 @@ function stepsPassed(meta) {
 function completionPanel(loop, demo, workflow) {
   const meta = loop.config.metadata;
   if (workflow) {
+    const count = `${esc(meta.completed)}/${esc(meta.step_count)}`;
+    const title = reportsOnly(loop) ? count + t(' 篇文档已生成',' documents generated') : stepsPassed(meta);
     const outcome = meta.published ? t('已将补丁写入项目','Patch applied to project') : t('无需写入项目','No patch to apply');
     return `<section class="workflow-summary outcome">
-      <h2>${icon('done')}${stepsPassed(meta)}<small>${outcome}</small></h2>
+      <h2>${icon('done')}${title}<small>${outcome}</small></h2>
       ${meta.published && meta.final_diff ? changeSummary(meta.final_diff) : ''}
       ${workflowReport(loop)}
     </section>`;
@@ -192,7 +204,7 @@ function workflowPanel(loop) {
     </div>
     ${meta.nodes ? '<div class="dag-progress">' + Object.entries(meta.nodes).map(([name,status]) =>
       `<span>${esc(name)} · <strong class="${status === 'done' ? 'pass' : status === 'failed' ? 'fail' : ''}">${esc(labels[status] || status)}</strong></span>`).join('') + '</div>' : ''}
-    ${evidence ? `<details><summary>${t('输出文件与返工记录','Artifacts and rework history')}</summary>${evidence}</details>` : ''}
+    ${evidence ? `<details><summary>${meta.artifacts?.['03-adr.md'] ? t('原始产物与返工记录','Original documents and rework') : t('输出文件与返工记录','Artifacts and rework history')}</summary>${evidence}</details>` : ''}
     ${meta.final_diff && !loop.pending_review ? `<details><summary>${t('最终变更','Final diff')}</summary>${formatDiff(meta.final_diff)}</details>` : ''}
   </section>`;
 }
@@ -261,6 +273,7 @@ function renderDetail(loop) {
   for (const d of panel.querySelectorAll(logItems)) {
     if (opened.has(d.querySelector('summary')?.textContent.trim().replace(/ · \d+$/, ''))) d.open = true;
   }
+  window.bindLifecycle(loop);
   window.bindChanges(loop);
   window.bindTimeline(loop);
   const download = panel.querySelector('[data-report]');

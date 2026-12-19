@@ -116,3 +116,25 @@
   .tpl-options select { flex:1; max-width:48% }
   #tpl-generate { width:100% }
 }
+
+/* Delivery plans share the same draft preview, with optional report details. */
+.tpl-card[data-kind="branch"] { --tone:#5d48cd; --tile:#ece9ff }
+.tpl-card[data-kind="book"] { --tone:#086f83; --tile:#e1f6fa }
+#tpl-selection:not([hidden]) { display:inline-flex; align-items:center; gap:7px; margin:0 3px 7px; border-radius:7px; padding:4px 8px; background:#efedff; color:#5043bc; font-size:12px; font-weight:560 }
+#tpl-selection:hover { background:#e5e1ff }
+#tpl-selection .i { width:15px; height:15px }
+.draft-purpose { margin:10px 0; max-height:6em; overflow:auto; white-space:pre-wrap; font-size:13px; line-height:1.6 }
+#draft-steps details { font-size:12px; line-height:1.6 }
+#draft-steps details[open] { margin-block:4px; padding:8px 10px; background:#f7f8fc; border-radius:7px }
+#draft-steps summary { color:var(--accent); cursor:pointer }
+#draft-steps details small { display:block; overflow-wrap:anywhere }
+@media(min-width:1310px) {
+  #tpl-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+  .tpl-card { padding:18px }
+  .tpl-head { font-size:15px; gap:10px }
+}
+@media(max-width:520px) {
+  .tpl-filter>div { width:100%; gap:2px }
+  .tpl-filter button { padding:6px 5px }
+  .draft-facts { flex-wrap:wrap }
+}

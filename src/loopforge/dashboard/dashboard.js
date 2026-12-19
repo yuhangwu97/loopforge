@@ -178,21 +178,28 @@ function showAttention() {
   const strip = byId('attention');
   const approvals = tasks.filter(item => item.status === 'awaiting_approval' && item.review_available);
   const failures = tasks.filter(item => item.status === 'failed' && !item.retried_as);
-  const item = approvals.at(-1) || failures[0];
+  const proposals = tasks.filter(item=>item.decision_status === 'proposed');
+  const item = approvals.at(-1) || proposals.at(-1) || failures[0];
   strip.hidden = !item || window.sessionRole !== 'owner';
   if (strip.hidden) return;
-  const waiting = approvals.length > 0;
+  const waiting = approvals.length > 0, proposal = item.decision_status === 'proposed';
   const title = waiting ? t(approvals.length+' 项修改待审批',approvals.length+' awaiting review')
+    : proposal ? t(proposals.length+' 项架构决策待评审',proposals.length+' ADRs awaiting review')
     : t(failures.length+' 个任务未完成',failures.length+' failed');
-  strip.className = waiting ? 'pending' : 'issues';
-  strip.innerHTML = `${icon(waiting?'clock':'failed')}<strong>${title}</strong><span>${esc(displayTaskName(item))}</span>
-    <a href="#tasks/${encodeURIComponent(item.id)}" class="text-btn">${waiting?t('查看差异','Review diff'):t('查看原因','Inspect failure')}${icon('arrow')}</a>`;
+  strip.className = waiting || proposal ? 'pending' : 'issues';
+  strip.innerHTML = `${icon(waiting?'clock':proposal?'book':'failed')}<strong>${title}</strong><span>${esc(displayTaskName(item))}</span>
+    <a href="#tasks/${encodeURIComponent(item.id)}" class="text-btn">${waiting?t('查看差异','Review diff'):proposal?t('评审提案','Review ADR'):t('查看原因','Inspect failure')}${icon('arrow')}</a>`;
 }
 
 function displayTaskName(item) {
   if (item.web_kind === 'demo') return t('演示 · 修复加法错误',item.name);
   if (item.name === 'Project health' && item.strategy === 'workflow') return t('Python 项目检查',item.name);
   return item.name;
+}
+
+function decisionLabel(item) {
+  return ({proposed:t('ADR 待评审','ADR pending'),accepted:t('ADR 已接受','ADR accepted'),
+    rejected:t('ADR 已拒绝','ADR rejected')})[item.decision_status] || '';
 }
 
 function taskRow(item) {
@@ -204,11 +211,12 @@ function taskRow(item) {
     : item.current_round ? t('第 '+item.current_round+' 轮','Round '+item.current_round) : '—';
   const pending = item.status === 'awaiting_approval' && item.review_available;
   const action = pending ? t('查看差异','Review diff') : item.status === 'failed' ? t('查看原因','Inspect')
+    : item.decision_status === 'proposed' && window.sessionRole === 'owner' ? t('评审提案','Review ADR')
     : item.status === 'done' ? t('查看结果','View results') : t('查看详情','Details');
   const name = displayTaskName(item);
   const undo = item.rolled_back_to == null ? '' : item.rolled_back_to
     ? t('已部分回滚','Partially rolled back') : t('已回滚','Rolled back');
-  const secondary = [undo,project,strategyLabel(item.strategy)].filter(Boolean).join(' · ');
+  const secondary = [undo,decisionLabel(item),project,strategyLabel(item.strategy)].filter(Boolean).join(' · ');
   const created = `<time datetime="${esc(item.created_at)}" title="${esc(new Date(item.created_at).toLocaleString())}">${timeAgo(item.created_at)}</time>`;
   const glyph = item.web_kind === 'demo' ? 'play' : ['workflow','fix','review','generate','refactor','optimize'].includes(item.strategy) ?
     (workflow ? 'workflows' : item.strategy) : 'tasks';
@@ -218,7 +226,7 @@ function taskRow(item) {
         <small title="${esc(secondary)}"><span>${esc(secondary || item.id)}</span>${created}</small></div></div></td>
     <td>${item.interrupted ? '<span class="badge failed">'+t('已中断','Interrupted')+'</span>' : badge(item.status)}</td>
     <td><div class="task-progress ${esc(statusGroup(item.status))}">${progress}</div></td>
-    <td>${item.sandbox ? 'Docker' : t('本机','Host')}</td>
+    <td>${item.reports_only ? t('仅文档','Reports') : item.sandbox ? 'Docker' : t('本机','Host')}</td>
     <td>${created}</td>
     <td class="row-action"><a href="${detail}" aria-label="${esc(action+' · '+name)}">${action}${icon('right')}</a></td>
   </tr>`;
@@ -228,7 +236,7 @@ function renderTable() {
   const query = byId('search').value.toLowerCase().trim();
   const strategy = byId('strategy').value, status = byId('status').value || 'all';
   const matches = tasks.filter(item => (!strategy || strategy === item.strategy) &&
-    (!query || [item.id,item.name,item.last_action,item.target_path,taskProject(item),strategyLabel(item.strategy),
+    (!query || [item.id,item.name,item.last_action,item.target_path,decisionLabel(item),item.decision_status,taskProject(item),strategyLabel(item.strategy),
       displayTaskName(item)].some(v => v?.toLowerCase().includes(query))));
   const belongs = (item,key) => key === 'all' || statusGroup(item.status) === key;
   for (const button of byId('groups').children) {

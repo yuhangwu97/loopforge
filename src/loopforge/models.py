@@ -198,6 +198,8 @@ class LoopSummary(BaseModel):
     web_kind: str | None = None
     step_count: int = 0
     completed_steps: int = 0
+    reports_only: bool = False
+    decision_status: str | None = None
     rolled_back_to: int | None = None
     retried_as: str | None = None
     interrupted: bool = False

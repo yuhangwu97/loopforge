@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from loopforge.executors import catalog
+from loopforge.lifecycle import Template, detect_template, report_workflow
 from loopforge.llm.client import get_llm
 from loopforge.llm.settings import SettingsError, load_settings
 from loopforge.llm.types import LLMMessage
@@ -21,6 +22,7 @@ class PlanRequest(StrictModel):
     mode: Literal["local", "ai"]
     language: Literal["zh", "en"] = "zh"
     model: str | None = Field(default=None, max_length=128)
+    template: Template | None = None
 
     def text(self, zh: str, en: str) -> str:
         return zh if self.language == "zh" else en
@@ -282,7 +284,8 @@ def _workflow(req: PlanRequest, plan: Outline, model: str | None) -> Workflow:
 
 async def draft(req: PlanRequest) -> dict:
     t = req.text
-    local = _local_outline(req) if req.mode == "local" else None
+    template = req.template or detect_template(req.goal)
+    local = _local_outline(req) if req.mode == "local" and not template else None
     model = None
     warnings = []
     if local is None or (_EDITS | _REPORTS).intersection(local.steps):
@@ -301,7 +304,7 @@ async def draft(req: PlanRequest) -> dict:
         if not option:
             raise HTTPException(422, t("请选择已配置的模型。", "Select a listed model."))
         if not option["available"]:
-            if local is None:
+            if local is None and not template:
                 raise HTTPException(
                     422,
                     t(
@@ -315,6 +318,34 @@ async def draft(req: PlanRequest) -> dict:
                     "Configure the model or change executors before running.",
                 )
             )
+    if template:
+        workflow = report_workflow(template, req.goal, model, t)
+        warnings.extend(
+            [
+                t(
+                    "使用固定模板，生成草稿未调用模型。运行时每步请求一次模型，可能计费。"
+                    "只生成报告，ADR 状态为 Proposed，须由人评审。",
+                    "This fixed template used no model to plan. Each report requests a model at "
+                    "runtime and may incur costs. ADRs remain Proposed pending human review.",
+                ),
+                t(
+                    "默认发送目标、README、架构说明及常见项目清单的摘录和上一份报告。请先排除敏感内容。"
+                    "若无匹配文件，请在画布中调整各步的「文件路径或匹配规则」。",
+                    "The model receives the goal, excerpts of README, architecture docs and common "
+                    "manifests, and the last report if present. Exclude sensitive content. If no files "
+                    "match, edit each step’s source paths or patterns on the canvas.",
+                ),
+            ]
+        )
+        return {
+            "mode": "local",
+            "template": template,
+            "model": model,
+            "tokens": 0,
+            "warnings": warnings,
+            "summary": " → ".join(step.name for step in workflow.steps),
+            "workflow": workflow.model_dump(exclude_none=True),
+        }
     try:
         if local is None:
             outline, tokens = await _ai_outline(req, model)
@@ -357,6 +388,7 @@ async def draft(req: PlanRequest) -> dict:
         )
     return {
         "mode": req.mode,
+        "template": None,
         "model": model,
         "tokens": tokens,
         "warnings": warnings,

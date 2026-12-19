@@ -494,7 +494,6 @@ const workflowEditor = (() => {
     syncHistory();
     current = spec.steps;
     stack = [];
-    environment();
     selected = 0;
     dirty = false;
     el('name').value = spec.name;
@@ -505,7 +504,10 @@ const workflowEditor = (() => {
   function environment() {
     if (window.sessionRole === 'operator') spec.sandbox = true;
     el('sandbox').value = spec.sandbox ? 'docker' : 'host';
-    el('environment').textContent = spec.sandbox ?
+    const reportsOnly = spec.steps.length > 0 && spec.steps.every(s=>s.output && s.prompt);
+    el('sandbox').closest('label').hidden = reportsOnly;
+    el('environment').textContent = reportsOnly ?
+      t('仅读取资料并生成文档，运行时请求模型。不执行检查命令。','Reports only. The model reads selected context. No checks run.') : spec.sandbox ?
       t('检查在 Docker 中离线执行。智能体仍在本机运行。','Offline Docker checks · Agents run on the host.')
       : t('命令在本机执行。请只运行可信命令。','Host shell · Only run trusted commands.');
   }
@@ -600,6 +602,7 @@ const workflowEditor = (() => {
     });
   }
   function draw() {
+    environment();
     drawList(true);
     const step = current[selected], type = kind(step);
     if (!step) {

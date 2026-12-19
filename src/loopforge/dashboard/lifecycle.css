@@ -1,0 +1,76 @@
+.lc-reader { container-type:inline-size; border-top:1px solid var(--border); padding-top:14px }
+.lc-bar,.lc-bar h3,.lc-downloads,.lc-tabs button,.lc-file,.lc-actions,.lc-signature { display:flex; align-items:center; gap:8px }
+.lc-bar { flex-wrap:wrap; margin-bottom:12px }
+.lc-bar h3 { font-size:15px; font-weight:620; letter-spacing:-.2px }
+.lc-bar h3 .i { color:var(--accent) }
+.lc-state { background:var(--gray-bg); color:var(--text-secondary); padding:3px 8px; border-radius:6px; font-size:12px; font-weight:560 }
+.lc-state[data-state=proposed] { background:var(--amber-bg); color:var(--amber) }
+.lc-state[data-state=accepted] { background:var(--green-bg); color:var(--green) }
+.lc-state[data-state=rejected] { background:var(--red-bg); color:var(--red) }
+.lc-bar .icon-btn { width:26px; height:26px; margin-left:-4px }
+.lc-bar .icon-btn .i { width:15px }
+.lc-downloads { gap:16px; margin-left:auto }
+.lc-reader .text-btn { font-size:12px }
+.lc-reader .text-btn:disabled { text-decoration:none }
+.lc-tabs { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:3px; border-radius:9px; padding:4px; background:#f2f3f8; margin-bottom:10px }
+.lc-tabs button { justify-content:center; color:var(--text-secondary); padding:8px 1px; font-size:13px; line-height:1.35; border-radius:6px }
+.lc-tabs span { font-size:11px; font-variant-numeric:tabular-nums; opacity:.85 }
+.lc-tabs b { font-weight:540 }
+.lc-tabs small { display:none }
+.lc-tabs button:hover { color:var(--accent) }
+.lc-tabs [aria-selected=true] { background:var(--surface); color:var(--accent); box-shadow:0 1px 4px #2e27531c }
+.lc-tabs [aria-selected=true] b { font-weight:640 }
+.lc-article {
+  border:1px solid var(--border); border-radius:9px; padding:16px 18px; max-height:clamp(220px,32dvh,360px);
+  overflow:auto; line-height:1.73; font-size:13.5px; overflow-wrap:anywhere; scrollbar-color:#d4d5e2 transparent;
+}
+.lc-article.lc-wide { max-height:74dvh }
+.lc-article :is(h4,h5,h6) { color:var(--text); margin:16px 0 5px; line-height:1.45; font-weight:630 }
+.lc-article h4 { font-size:17px; letter-spacing:-.25px }
+.lc-article h5 { font-size:15px }
+.lc-article h6 { font-size:14px }
+.lc-article :is(p,ul,ol,blockquote,table) { margin:7px 0; color:#44475a }
+.lc-article :is(ul,ol) { padding-left:1.6em }
+.lc-article li { margin:3px 0 }
+.lc-article li::marker { color:var(--accent) }
+.lc-article blockquote { border-left:3px solid #cac4fc; padding-left:12px }
+.lc-article code { color:#504894; background:#f1f0fb; padding:1px 4px; border-radius:4px; font-size:.92em }
+.lc-article table { width:100%; border:1px solid var(--border); font-size:12px }
+.lc-article :is(td,th):nth-child(n) { width:auto; max-width:none; padding:7px 10px; white-space:normal; vertical-align:top; border:1px solid var(--border); color:inherit }
+.lc-article tr:hover { cursor:auto; background:inherit }
+.lc-article hr { height:1px; border:0; background:var(--border); margin:14px 0 }
+.lc-article > :first-child { margin-top:0 }
+.lc-article > :last-child { margin-bottom:0 }
+.lc-file { justify-content:space-between; margin:7px 1px 12px; color:var(--text-secondary); font-size:11.5px }
+.lc-error { margin:10px 0; padding:10px 12px; border-radius:8px; background:var(--red-bg); color:var(--red); font-size:13px }
+.lc-decision { font-size:13px; color:var(--text-secondary) }
+.lc-decision label,.lc-decision strong { color:var(--text); font-weight:600 }
+.lc-decision small { font-size:12px; font-weight:420; color:var(--text-secondary) }
+.lc-decision label small { margin-left:5px }
+.lc-decision textarea.input { display:block; width:100%; margin:7px 0 10px; resize:vertical; min-height:60px; max-height:220px; height:auto; color:var(--text); line-height:1.5 }
+.lc-actions { flex-wrap:wrap; justify-content:flex-end }
+.lc-actions small { margin-right:auto }
+.lc-actions [value=rejected] { color:var(--red) }
+.lc-signature { gap:5px 14px; flex-wrap:wrap; font-size:12px; border-top:1px solid var(--border); padding-top:12px }
+.lc-signature strong { font-family:var(--mono) }
+.lc-signature time { margin-left:auto }
+.lc-reason { margin-top:8px; color:var(--text); white-space:pre-wrap; max-height:9em; overflow:auto }
+.lc-reason strong { margin-right:4px }
+.lc-decision [data-draft] { margin-top:12px }
+.lc-decision [data-draft] .i,.lc-decision [data-adr] .i { width:14px }
+
+@container (max-width:590px) {
+  .lc-tabs button { flex-direction:column; gap:3px; font-size:12px }
+  .lc-actions small { flex-basis:100% }
+  .lc-signature time { margin-left:0 }
+}
+@container (max-width:420px) {
+  .lc-tabs b { display:none }
+  .lc-tabs small { display:block; font-size:12px; font-weight:560 }
+  .lc-bar h3 { font-size:14px }
+  .lc-bar h3 .i { display:none }
+  .lc-downloads { width:100%; margin-left:0; gap:18px }
+  .lc-article { padding:13px; font-size:13px }
+  .lc-actions button { flex:1; min-height:36px }
+}
+.lc-reader .lc-provenance { color:var(--text-secondary); font-size:12px; line-height:1.6; margin:0 0 9px }

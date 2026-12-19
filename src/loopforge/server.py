@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
-from loopforge import __version__, changes
+from loopforge import __version__, changes, decisions
 from loopforge.access import init_access, workspace_access
 from loopforge.access import router as auth
 from loopforge.db import delete_loop, init_db, list_loops, load_loop
@@ -41,6 +41,7 @@ from loopforge.workflow_api import router as workflows
 async def lifespan(app):
     init_access()
     init_db()
+    decisions.init_decisions()
     init_projects()
     get_worker().recover_interrupted()
     try:
@@ -67,6 +68,7 @@ app.include_router(projects)
 app.include_router(executors)
 app.include_router(recovery)
 app.include_router(changes.router)
+app.include_router(decisions.router)
 app.include_router(workflows)
 app.mount(
     "/assets",
@@ -153,8 +155,11 @@ async def review_loop(loop_id: str, decision: ReviewDecision) -> dict:
 async def get_loops(status: str | None = None) -> list[LoopSummary]:
     summaries = []
     restored = changes.restored_runs()
+    reports = decisions.report_overview()
     for row in list_loops():
         row["rolled_back_to"] = restored.get(row["id"])
+        row["reports_only"] = row["id"] in reports
+        row["decision_status"] = reports.get(row["id"])
         active = get_worker().active(row["id"])
         if active:
             row.update(
