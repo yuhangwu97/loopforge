@@ -10,6 +10,20 @@ from loopforge.llm.providers.cli import COMMANDS, CLIProvider
 from loopforge.llm.types import LLMMessage, LLMResponse, LLMStreamChunk
 
 
+def model_provider(model: str) -> str | None:
+    """Resolve a model name without initializing clients or contacting a provider."""
+    runner = model.partition(":")[0]
+    if runner in COMMANDS:
+        return runner
+    if model.startswith(("claude", "anthropic")):
+        return "anthropic"
+    if model.startswith("deepseek"):
+        return "deepseek"
+    if model.startswith(("gpt", "o1", "o3", "openai")):
+        return "openai"
+    return None
+
+
 class LLMClient:
     """Multi-provider LLM client with unified interface.
 
@@ -62,12 +76,12 @@ class LLMClient:
 
     def _resolve(self, model: str | None = None) -> tuple[Any, str]:
         m = model or self.model
-        runner = m.partition(":")[0]
-        if runner in COMMANDS:
-            return CLIProvider(runner), m
+        provider = model_provider(m)
+        if provider and provider in COMMANDS:
+            return CLIProvider(provider), m
 
         # Claude
-        if m.startswith(("claude", "anthropic")):
+        if provider == "anthropic":
             if "claude" not in self._providers:
                 raise RuntimeError(
                     "Claude model requested but ANTHROPIC_API_KEY not set. "
@@ -76,7 +90,7 @@ class LLMClient:
             return self._providers["claude"], m
 
         # DeepSeek
-        if m.startswith("deepseek"):
+        if provider == "deepseek":
             if "deepseek" not in self._providers:
                 raise RuntimeError(
                     "DeepSeek model requested but DEEPSEEK_API_KEY not set. "
@@ -85,7 +99,7 @@ class LLMClient:
             return self._providers["deepseek"], m
 
         # OpenAI (and compatible: gpt-*, o1-*, o3-*, etc.)
-        if m.startswith(("gpt", "o1", "o3", "openai")):
+        if provider == "openai":
             if "openai" not in self._providers:
                 raise RuntimeError(
                     "OpenAI model requested but OPENAI_API_KEY not set. "

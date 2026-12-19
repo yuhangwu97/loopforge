@@ -156,7 +156,27 @@ const workflowEditor = (() => {
   let spec, current, stack, selected = 0, dragIndex, dirty = false;
   const kind = s => !s ? null : 'condition' in s ? 'branch' : 'parallel' in s ? 'parallel' : 'command' in s ? 'check' : 'output' in s ? 'report' : ('review_model' in s||'review_agent' in s) ? 'review' : 'loop';
   const label = m => runners[m] || m;
-  const saved = () => JSON.parse(localStorage.getItem('loopforge.workflows') || '[]');
+  // Keep built-in templates usable when browser storage is blocked or corrupted.
+  const unavailable = new Set();
+  function readLibrary(key, fallback, valid) {
+    try {
+      const raw = localStorage.getItem('loopforge.' + key);
+      const value = raw === null ? fallback : JSON.parse(raw);
+      if (!valid(value)) throw Error('Unexpected library format');
+      unavailable.delete(key);
+      return value;
+    } catch {
+      if (!unavailable.has(key)) toast('Cannot read saved ' + key + '. Using templates only.', 'error');
+      unavailable.add(key);
+      return fallback;
+    }
+  }
+  function writeLibrary(key, items) {
+    if (unavailable.has(key)) throw Error('Cannot overwrite unreadable ' + key + '. Check browser storage.');
+    localStorage.setItem('loopforge.' + key, JSON.stringify(items));
+  }
+  const saved = () => readLibrary('workflows', [], data => Array.isArray(data) &&
+    data.every(item => typeof item?.name === 'string' && Array.isArray(item.steps)));
   const note = (message='', valid=false) => {
     el('note').textContent = message;
     el('note').classList.toggle('valid',valid);
@@ -180,9 +200,7 @@ const workflowEditor = (() => {
     runStates=config.metadata.nodes;
     el('live').hidden=false;
     el('live').textContent=id+' · '+status+' ↗';
-    el('live').onclick=async ()=>{
-      selectedId=id;rendered='';switchView('tasks');await refresh();
-    };
+    el('live').onclick=()=>openTask(id);
     if(canvasMode && !stack.length) {
       document.querySelectorAll('.dag-node').forEach((button,i)=>{
         const state=runStates[spec.steps[i].name];
@@ -335,7 +353,9 @@ const workflowEditor = (() => {
     documenter:{model:'claude-code',instructions:'Write concise documentation with reproducible examples.'},
     optimizer:{model:'codex',instructions:'Optimize the measured bottleneck without changing behavior.'}
   };
-  const roleStore = () => JSON.parse(localStorage.getItem('loopforge.roles')||'{}');
+  const roleStore = () => readLibrary('roles', {}, data => data && typeof data === 'object' &&
+    !Array.isArray(data) && Object.values(data).every(item => typeof item?.model === 'string' &&
+      (!item.files || Array.isArray(item.files))));
   const roles = () => ({...defaults,...roleStore(),...spec.agents});
   const lines = value => value.split('\n').map(s=>s.trim()).filter(Boolean);
   const roleKey = step => step.review_agent || step.agent;
@@ -375,7 +395,7 @@ const workflowEditor = (() => {
     if (!el('role-id').readOnly && Object.hasOwn(roles(),id)) throw Error('Role ID already exists');
     const profile={model:el('role-model').value.trim(),instructions:el('role-prompt').value.trim(),files:lines(el('role-files').value)};
     await request('workflows/validate',{version:1,name:'Role',agents:{[id]:profile},steps:[{name:'Check',command:'true'}]});
-    localStorage.setItem('loopforge.roles',JSON.stringify({...roleStore(),[id]:profile}));
+    writeLibrary('roles', {...roleStore(),[id]:profile});
     if (Object.hasOwn(spec.agents||{},id)) {spec.agents[id]=profile;changed();}
     editRole(id);draw();toast('Role saved','success');
   });
@@ -385,7 +405,7 @@ const workflowEditor = (() => {
     if (!confirm('Remove this saved role and restore its template if available?')) return;
     const items=roleStore();
     delete items[id];
-    localStorage.setItem('loopforge.roles',JSON.stringify(items));
+    writeLibrary('roles', items);
     if (Object.hasOwn(spec.agents||{},id)) {delete spec.agents[id];changed();}
     editRole('developer');draw();
   });
@@ -743,7 +763,7 @@ const workflowEditor = (() => {
     const index = items.findIndex(item=>item.name===spec.name);
     if(index>=0 && !confirm('Replace the saved workflow with this name?')) return;
     items[index<0?items.length:index] = spec;
-    localStorage.setItem('loopforge.workflows',JSON.stringify(items));
+    writeLibrary('workflows', items);
     dirty=false; library(); note('Saved in this browser. Repository paths are not saved.',true);
     toast('Workflow saved','success');
   });
@@ -778,10 +798,7 @@ const workflowEditor = (() => {
     el('run').disabled = true;
     try {
       const run=await request('workflows/run',body);
-      selectedId=run.id;
-      rendered='';
-      switchView('tasks');
-      await refresh();
+      await openTask(run.id);
     } finally {el('run').disabled=false;}
   }
   el('run').onclick = guard(()=>start({workflow:spec,target:el('target').value.trim(),
@@ -816,4 +833,3 @@ const workflowEditor = (() => {
     stop:guard(async id=>{await request('loops/'+id+'/stop',{});await refresh();})
   };
 })();
-if (['#workflows','#strategies','#agents'].includes(location.hash)) switchView(location.hash.slice(1));

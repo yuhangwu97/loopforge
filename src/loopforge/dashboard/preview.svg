@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 240" fill="none">
+  <defs>
+    <filter id="shadow" x="-35%" y="-50%" width="170%" height="210%">
+      <feDropShadow dx="0" dy="8" stdDeviation="9" flood-color="#554292" flood-opacity=".12"/>
+      <feDropShadow dx="0" dy="2" stdDeviation="1" flood-color="#554292" flood-opacity=".08"/>
+    </filter>
+  </defs>
+  <g stroke="#9d8fec" stroke-width="1.6" stroke-dasharray="4 5" stroke-linecap="round">
+    <path d="M0 85h55q18 0 18 18v24q0 18 18 18h38M305 144h76q18 0 18-18V90q0-18 18-18h25"/>
+    <path d="M138 181v18q0 18 18 18h160q18 0 18-18v-36"/>
+  </g>
+  <g transform="rotate(-5 224 122)" filter="url(#shadow)">
+    <rect x="91" y="42" width="256" height="151" rx="13" fill="#fff" stroke="#cfc9f3" stroke-width="1.3"/>
+    <path d="M91 77h256" stroke="#e9e6f7"/>
+    <g fill="#c5bde9"><circle cx="109" cy="59" r="3.6"/><circle cx="121" cy="59" r="3.6"/><circle cx="133" cy="59" r="3.6"/></g>
+    <rect x="101" y="118" width="236" height="26" rx="4" fill="#fff0f1"/>
+    <rect x="101" y="146" width="236" height="26" rx="4" fill="#def8ec"/>
+    <g font-family="ui-monospace,Menlo,monospace" font-size="13" font-weight="500">
+      <text x="179" y="63" fill="#827a9f" font-size="12">addition.py</text>
+      <text x="112" y="105" fill="#7462d1">def <tspan fill="#302955">add(a, b):</tspan></text>
+      <text x="112" y="136" fill="#c33c51">−<tspan x="145">return a - b</tspan></text>
+      <text x="112" y="164" fill="#078360">+<tspan x="145">return a + b</tspan></text>
+    </g>
+  </g>
+  <g filter="url(#shadow)">
+    <rect x="34" y="61" width="46" height="46" rx="13" fill="#fff" stroke="#dedaf8"/>
+    <path d="m51 78 12 12m0-12L51 90" stroke="#ef687b" stroke-width="3.5" stroke-linecap="round"/>
+    <rect x="314" y="137" width="61" height="61" rx="18" fill="#fff" stroke="#d6cfef"/>
+    <circle cx="344.5" cy="167.5" r="19" fill="#18ae80"/>
+    <path d="m336 167 6 6 11-12" stroke="#fff" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="M374 16q0 17 16 17-16 0-16 17 0-17-16-17 16 0 16-17M398 42q0 9 9 9-9 0-9 9 0-9-9-9 9 0 9-9M59 160q0 11 11 11-11 0-11 11 0-11-11-11 11 0 11-11" fill="#8f79f1"/>
+</svg>

@@ -22,6 +22,7 @@ from loopforge.models import (
     ReviewDecision,
     StrategyInfo,
 )
+from loopforge.readiness import Environment, Preflight, environment, preflight
 from loopforge.strategy.registry import list_strategies
 from loopforge.worker import get_worker
 from loopforge.workflow_api import router as workflows
@@ -83,6 +84,18 @@ async def get_strategies() -> list[StrategyInfo]:
 # ── Loops CRUD ───────────────────────────────────────────────────────
 
 
+@app.get("/api/v1/environment")
+def get_environment() -> Environment:
+    """Report local commands and key presence without contacting any providers."""
+    return environment()
+
+
+@app.post("/api/v1/loops/preflight")
+def check_loop(req: CreateLoopRequest) -> Preflight:
+    """Inspect a task on this host without starting it or running its command."""
+    return preflight(req.config)
+
+
 @app.post("/api/v1/loops", status_code=201)
 async def create_loop(req: CreateLoopRequest) -> dict:
     state = LoopState(config=req.config)
@@ -123,6 +136,7 @@ async def get_loops(status: str | None = None) -> list[LoopSummary]:
                 total_tokens=active.total_tokens,
             )
             if active.pending_review:
+                row["review_available"] = True
                 row["last_action"] = active.pending_review.goal
             elif active.config.strategy == "workflow":
                 row["last_action"] = active.config.metadata.get("current_step", "")

@@ -4,472 +4,102 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LoopForge</title>
-<style>
-:root {
-  --bg: #f8f9fa;
-  --surface: #ffffff;
-  --border: #e5e7eb;
-  --text: #1a1a2e;
-  --text-secondary: #6b7280;
-  --text-muted: #9ca3af;
-  --accent: #1a1a2e;
-  --accent-hover: #374151;
-  --green: #059669;
-  --green-bg: #ecfdf5;
-  --red: #dc2626;
-  --red-bg: #fef2f2;
-  --amber: #d97706;
-  --amber-bg: #fffbeb;
-  --blue: #2563eb;
-  --blue-bg: #eff6ff;
-  --gray-bg: #f3f4f6;
-  --radius: 6px;
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.05);
-  --shadow: 0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.06);
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --mono: 'SF Mono', SFMono-Regular, ui-monospace, 'DejaVu Sans Mono', Menlo, Consolas, monospace;
-}
-
-* { box-sizing: border-box; margin: 0; padding: 0; }
-
-body {
-  font-family: var(--font);
-  background: var(--bg);
-  color: var(--text);
-  display: flex;
-  min-height: 100vh;
-  -webkit-font-smoothing: antialiased;
-}
-
-/* ── Sidebar ────────────────────────────────────── */
-
-.sidebar {
-  width: 220px;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: 20px 0;
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-}
-
-.sidebar-brand {
-  font-size: 15px;
-  font-weight: 700;
-  padding: 0 20px 24px;
-  letter-spacing: -0.3px;
-  color: var(--accent);
-}
-
-.sidebar-nav {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sidebar-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 20px;
-  font-size: 13px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition: background 0.1s, color 0.1s;
-  border: none;
-  background: none;
-  width: 100%;
-  text-align: left;
-  font-family: var(--font);
-}
-
-.sidebar-item:hover { background: var(--gray-bg); color: var(--text); }
-.sidebar-item.active { background: var(--gray-bg); color: var(--text); font-weight: 600; }
-
-.sidebar-item .icon { width: 16px; text-align: center; font-size: 14px; flex-shrink: 0; }
-.sidebar-item .badge {
-  margin-left: auto;
-  font-size: 10px;
-  font-weight: 600;
-  background: var(--border);
-  color: var(--text-secondary);
-  padding: 1px 6px;
-  border-radius: 99px;
-  min-width: 18px;
-  text-align: center;
-}
-
-.sidebar-footer {
-  padding: 16px 20px 0;
-  border-top: 1px solid var(--border);
-  margin-top: 12px;
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* ── Main ───────────────────────────────────────── */
-
-.main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px 24px;
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  flex-wrap: wrap;
-}
-
-.toolbar-title {
-  font-size: 14px;
-  font-weight: 600;
-  margin-right: auto;
-}
-
-.btn {
-  font-family: var(--font);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 14px;
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition: all 0.15s;
-  border: 1px solid transparent;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
-}
-.btn-primary:hover { background: var(--accent-hover); }
-
-.btn-secondary {
-  background: var(--surface);
-  color: var(--text);
-  border-color: var(--border);
-}
-.btn-secondary:hover { background: var(--gray-bg); }
-
-.btn-ghost {
-  background: transparent;
-  color: var(--text-secondary);
-  border-color: transparent;
-}
-.btn-ghost:hover { background: var(--gray-bg); color: var(--text); }
-
-.btn-sm { padding: 3px 8px; font-size: 11px; }
-
-/* ── Inputs ─────────────────────────────────────── */
-
-.input, .select {
-  font-family: var(--font);
-  font-size: 12px;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
-  transition: border-color 0.15s;
-  height: 30px;
-}
-.input:focus, .select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(26,26,46,0.08); }
-.input { width: 160px; }
-.select { cursor: pointer; }
-
-/* ── Content ────────────────────────────────────── */
-
-.content { flex: 1; padding: 24px; overflow-y: auto; }
-
-/* ── Table ──────────────────────────────────────── */
-
-.table-wrap {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  overflow: auto;
-  box-shadow: var(--shadow-sm);
-}
-
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-
-thead th {
-  text-align: left;
-  font-weight: 600;
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--text-secondary);
-  padding: 10px 16px;
-  background: var(--gray-bg);
-  border-bottom: 1px solid var(--border);
-  white-space: nowrap;
-}
-
-tbody td {
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--border);
-  vertical-align: middle;
-}
-
-tbody tr:last-child td { border-bottom: none; }
-tbody tr:hover td { background: var(--gray-bg); }
-tbody tr.selected td { background: var(--blue-bg); }
-
-/* ── Status badges ──────────────────────────────── */
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 99px;
-  text-transform: uppercase;
-  letter-spacing: 0.3px;
-}
-
-.badge-dot {
-  width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0;
-}
-
-.badge-done       { background: var(--green-bg); color: var(--green); }
-.badge-done .badge-dot  { background: var(--green); }
-.badge-failed     { background: var(--red-bg); color: var(--red); }
-.badge-failed .badge-dot { background: var(--red); }
-.badge-running    { background: var(--blue-bg); color: var(--blue); }
-.badge-running .badge-dot { background: var(--blue); animation: pulse 1.5s ease-in-out infinite; }
-.badge-paused     { background: var(--amber-bg); color: var(--amber); }
-.badge-paused .badge-dot  { background: var(--amber); }
-.badge-cancelled  { background: var(--gray-bg); color: var(--text-muted); }
-.badge-cancelled .badge-dot { background: var(--text-muted); }
-.badge-idle       { background: var(--gray-bg); color: var(--text-muted); }
-.badge-idle .badge-dot { background: var(--text-muted); }
-
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-
-/* ── Score ──────────────────────────────────────── */
-
-.score { font-family: var(--mono); font-size: 12px; font-weight: 600; }
-.score.good { color: var(--green); }
-.score.mid  { color: var(--amber); }
-.score.low  { color: var(--red); }
-
-/* ── Expandable detail ──────────────────────────── */
-
-.task-name {
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--accent);
-}
-.task-name:hover { text-decoration: underline; }
-
-.detail-row > td { padding: 0 !important; background: var(--gray-bg); border-bottom: 2px solid var(--border); }
-
-.detail-panel {
-  padding: 16px 24px;
-}
-
-.run-info, .review-controls {
-  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px;
-}
-.run-info { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
-.review-controls strong { margin-right: auto; }
-.review-controls { border-top: 1px solid var(--border); padding-top: 14px; }
-.detail-panel pre {
-  padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere;
-  max-height: 320px; overflow: auto; background: var(--surface); font: 12px/1.65 var(--mono);
-  margin: 6px 0 12px; border-left: 2px solid var(--border);
-}
-.detail-panel details summary { cursor: pointer; color: var(--text-secondary); font-size: 12px; }
-.diff-add, .diff-remove { display: block; }
-.diff-add { background: var(--green-bg); color: var(--green); }
-.diff-remove { background: var(--red-bg); color: var(--red); }
-.detail-panel td { overflow-wrap: anywhere; }
-.badge { white-space: nowrap; }
-.btn-review { color: var(--amber); background: var(--amber-bg); border-color: transparent; }
-.detail-rounds-title {
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-
-/* actions list */
-.action-item {
-  display: flex;
-  gap: 10px;
-  padding: 7px 0;
-  font-size: 12px;
-  border-bottom: 1px solid var(--border);
-}
-.action-item:last-child { border-bottom: none; }
-.action-icon {
-  width: 20px; height: 20px; display: flex; align-items: center; justify-content: center;
-  font-size: 12px; flex-shrink: 0; margin-top: 1px;
-}
-.action-icon.ok { color: var(--green); }
-.action-icon.err { color: var(--red); }
-.action-desc { flex: 1; color: var(--text); }
-.action-meta { color: var(--text-muted); font-size: 11px; white-space: nowrap; }
-
-/* ── Dialog / Modal ─────────────────────────────── */
-
-.overlay {
-  position: fixed; inset: 0; background: rgba(0,0,0,0.3);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 100;
-  opacity: 0; pointer-events: none; transition: opacity 0.15s;
-}
-.overlay.open { opacity: 1; pointer-events: all; }
-
-.dialog {
-  background: var(--surface);
-  border-radius: 8px;
-  box-shadow: 0 8px 30px rgba(0,0,0,0.12);
-  width: 520px;
-  max-width: 90vw;
-  max-height: 80vh;
-  overflow-y: auto;
-}
-
-.dialog-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; justify-content: space-between;
-}
-
-.dialog-title { font-size: 14px; font-weight: 700; }
-
-.dialog-close {
-  background: none; border: none; font-size: 18px; color: var(--text-muted);
-  cursor: pointer; padding: 2px 6px; line-height: 1;
-}
-.dialog-close:hover { color: var(--text); }
-
-.dialog-body { padding: 20px; }
-.dialog-footer {
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
-  display: flex; gap: 8px; justify-content: flex-end;
-}
-
-.form-group { margin-bottom: 14px; }
-.form-label {
-  display: block; font-size: 11px; font-weight: 600; text-transform: uppercase;
-  letter-spacing: 0.5px; color: var(--text-secondary); margin-bottom: 4px;
-}
-.form-group .input, .form-group .select { width: 100%; }
-.form-hint { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-
-/* ── Toast ──────────────────────────────────────── */
-
-.toast-container {
-  position: fixed; top: 16px; right: 16px; z-index: 200;
-  display: flex; flex-direction: column; gap: 8px;
-}
-
-.toast {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 10px 16px;
-  font-size: 12px;
-  box-shadow: var(--shadow);
-  display: flex; align-items: center; gap: 8px;
-  animation: slideIn 0.2s ease-out;
-  max-width: 360px;
-}
-
-.toast.success { border-left: 3px solid var(--green); }
-.toast.error   { border-left: 3px solid var(--red); }
-.toast.info    { border-left: 3px solid var(--blue); }
-
-@keyframes slideIn {
-  from { transform: translateX(20px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
-
-/* ── Empty state ────────────────────────────────── */
-
-.empty-state {
-  text-align: center; padding: 60px 24px; color: var(--text-muted);
-}
-.empty-state-icon { font-size: 32px; margin-bottom: 12px; }
-.empty-state-text { font-size: 14px; margin-bottom: 4px; }
-.empty-state-hint { font-size: 12px; }
-
-/* ── Misc ───────────────────────────────────────── */
-
-.text-mono { font-family: var(--mono); font-size: 11px; }
-.text-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.col-action { max-width: 280px; }
-.hidden { display: none; }
-
-@media (max-width: 768px) {
-  body { flex-direction: column; }
-  .sidebar { width: 100%; flex-direction: row; padding: 8px 12px; gap: 8px; overflow-x: auto; }
-  .sidebar-brand { padding: 0; font-size: 13px; }
-  .sidebar-nav { flex-direction: row; }
-  .sidebar-item { padding: 6px 10px; font-size: 12px; }
-  .content { padding: 12px; }
-  .toolbar { padding: 10px 12px; gap: 6px; }
-  .detail-panel { padding: 12px; }
-}
-</style>
+<link rel="icon" href="/assets/mark.svg">
+<link rel="stylesheet" href="/assets/dashboard.css">
 <link rel="stylesheet" href="/assets/workflows.css">
 <link rel="stylesheet" href="/assets/dag.css">
+<link rel="stylesheet" href="/assets/composer.css">
 </head>
 <body>
-
-<!-- Sidebar -->
-<aside class="sidebar">
-  <div class="sidebar-brand">LoopForge</div>
-  <nav class="sidebar-nav">
-    <button class="sidebar-item active" data-view="tasks" onclick="switchView('tasks')">
-      <span class="icon">&#9632;</span> Tasks
-      <span class="badge" id="task-count">0</span>
-    </button>
-    <button class="sidebar-item" data-view="workflows" onclick="switchView('workflows')">
-      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="6" height="6" rx="1.5"/><rect x="12" y="12" width="6" height="6" rx="1.5"/><path d="M5 8v5q0 2 2 2h5"/></svg> Workflows
-    </button>
-    <button class="sidebar-item" data-view="agents" onclick="switchView('agents')">
-      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="6" r="3"/><path d="M2 17c0-7 12-7 12 0M13 3c4 1 4 5 0 6M15 12q3 1 3 5"/></svg> Agents
-    </button>
-    <button class="sidebar-item" data-view="strategies" onclick="switchView('strategies')">
-      <span class="icon">&#9881;</span> Strategies
-    </button>
+<aside id="sidebar">
+  <a class="brand" href="#tasks"><img src="/assets/mark.svg" alt="" width="32" height="32"><span>LoopForge</span></a>
+  <nav aria-label="Main navigation">
+    <p class="eyebrow">Workspace</p>
+    <a class="nav-item" href="#tasks" data-view="tasks" title="Tasks"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#tasks"/></svg><span>Tasks</span><small id="task-count" hidden></small></a>
+    <a class="nav-item" href="#workflows" data-view="workflows" title="Workflows"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg><span>Workflows</span></a>
+    <a class="nav-item" href="#agents" data-view="agents" title="Agents"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#agents"/></svg><span>Agents</span></a>
+    <a class="nav-item" href="#strategies" data-view="strategies" title="Strategies"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#strategies"/></svg><span>Strategies</span></a>
+    <p class="eyebrow">Resources</p>
+    <a class="nav-item" href="#environment" data-view="environment" title="Environment"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#environment"/></svg><span>Environment</span></a>
+    <a class="nav-item" href="https://github.com/yuhangwu97/loopforge#readme" target="_blank" rel="noopener" title="Documentation"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#book"/></svg><span>Documentation</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#link"/></svg></a>
   </nav>
-  <div class="sidebar-footer">v0.3.0</div>
+  <a class="server" href="#environment" title="View server environment">
+    <span class="terminal"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#terminal"/></svg></span>
+    <span>Server <small id="version"></small><small id="connection" role="status">Connecting…</small></span>
+  </a>
 </aside>
+<button id="scrim" aria-label="Close navigation" tabindex="-1"></button>
+<main class="main">
+  <header class="bar">
+    <button class="icon-btn" id="sidebar-toggle" aria-controls="sidebar" aria-label="Toggle navigation" title="Toggle navigation"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#side"/></svg><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#menu"/></svg></button>
+    <span class="separator"></span>
+    <span class="crumb-parent">Workspace</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#right"/></svg><a id="crumb" href="#tasks">Tasks</a>
+    <span id="crumb-task" hidden></span>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="reload" title="Refresh" aria-label="Refresh"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg></button>
+  </header>
+  <div id="offline" role="alert" hidden>Can’t reach LoopForge. Showing the last update. <button class="text-btn" onclick="refresh()">Try again</button></div>
 
-<!-- Main -->
-<div class="main">
-  <!-- Toolbar -->
-  <div class="toolbar" id="toolbar-tasks">
-    <span class="toolbar-title">Tasks</span>
-    <button class="btn btn-secondary" onclick="runDemo()" title="Try a fix in a temporary folder without an API key">Try demo</button>
-    <button class="btn btn-primary" onclick="openDialog()">+ New Task</button>
-    <button class="btn btn-ghost btn-sm" onclick="refresh()" title="Refresh">&#8635;</button>
-  </div>
-  <div class="toolbar hidden" id="toolbar-strategies">
-    <span class="toolbar-title">Strategies</span>
-  </div>
+  <section class="content" id="view-tasks">
+    <div id="task-home">
+      <div class="heading">
+        <div><h1>Tasks</h1><p>Run checks, review patches and track results.</p></div>
+        <button class="btn btn-secondary" data-demo hidden><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>
+        <button class="btn btn-primary" onclick="openDialog()"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#plus"/></svg>New task</button>
+      </div>
+      <p id="loading" role="status">Loading tasks…</p>
+      <div id="welcome" hidden>
+        <div class="hero">
+          <div>
+            <div class="eyebrow"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#terminal"/></svg>Interactive demo</div>
+            <h2>Review your first fix</h2>
+            <p>See a check fail, inspect the proposed change and approve a fix in a temporary project.</p>
+            <div class="start"><button class="btn btn-primary" data-demo><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#play"/></svg>Try demo</button>No API key needed</div>
+          </div>
+          <img src="/assets/preview.svg" alt="" width="440" height="240">
+        </div>
+        <div class="section-heading"><h2>Start with your code</h2><a class="text-btn" href="#strategies">All strategies <svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg></a></div>
+        <div class="shortcuts">
+          <button onclick="openDialog('fix')"><span class="tile violet"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#fix"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Fix a failure</strong><span>Use a failing check to guide a repair and verify the result.</span></button>
+          <button onclick="openDialog('review')"><span class="tile blue"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#review"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Review code</strong><span>Find bugs and inspect suggested changes before writing.</span></button>
+          <a href="#workflows"><span class="tile teal"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#workflows"/></svg></span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#arrow"/></svg><strong>Build a workflow</strong><span>Chain steps in a Git copy and approve the final patch.</span></a>
+        </div>
+        <a class="setup-link" href="#environment"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#environment"/></svg><strong>Check your setup</strong><span>See which tools and models are configured.</span><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#right"/></svg></a>
+      </div>
 
+      <div id="history" hidden>
+        <div id="groups" aria-label="Filter tasks by status" role="group"></div>
+        <div class="filters">
+          <label class="search"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#search"/></svg><input type="search" id="search" placeholder="Search by name, ID or action" aria-label="Search tasks"><kbd>/</kbd></label>
+          <select id="strategy" class="select" aria-label="Filter strategy"></select>
+          <select id="status" class="select" aria-label="Filter status"></select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Task</th><th>Status</th><th>Strategy</th><th>Round</th><th>Best score</th><th>Created</th><th></th></tr></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+          <div id="no-results" hidden>No tasks match your filters. <button class="text-btn" id="clear">Clear filters</button></div>
+          <div class="pages" id="pages" hidden>
+            <span id="range"></span>
+            <button class="btn btn-secondary btn-sm" id="prev">Previous</button>
+            <button class="btn btn-secondary btn-sm" id="next">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <article id="detail" class="detail-panel" hidden></article>
+  </section>
+  <section class="content hidden" id="view-strategies">
+    <div class="heading"><div><h1>Strategies</h1><p>Choose how a task plans changes and evaluates each round.</p></div></div>
+    <div id="strategy-list" class="directory"></div>
+  </section>
+  <section class="content hidden" id="view-environment">
+    <div class="heading"><div><h1>Environment</h1><p>Tools and model settings on the LoopForge server.</p></div>
+      <button class="btn btn-secondary" onclick="loadEnvironment()"><svg class="i" aria-hidden="true"><use href="/assets/icons.svg#refresh"/></svg>Check again</button>
+    </div>
+    <div id="environment" aria-live="polite"></div>
+  </section>
   <div class="toolbar hidden" id="toolbar-agents">
     <span class="toolbar-title">Agent roles</span>
     <button class="btn btn-secondary" onclick="switchView('workflows')">Back to workflow</button>
@@ -584,465 +214,13 @@ tbody tr.selected td { background: var(--blue-bg); }
     </div>
   </dialog>
 
-  <!-- Tasks view -->
-  <div class="content" id="view-tasks">
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th style="width:18%">Name</th>
-            <th style="width:10%">Status</th>
-            <th style="width:10%">Strategy</th>
-            <th style="width:8%">Round</th>
-            <th style="width:8%">Score</th>
-            <th style="width:34%">Last Action</th>
-            <th style="width:12%">Created</th>
-          </tr>
-        </thead>
-        <tbody id="tbody"></tbody>
-      </table>
-    </div>
-    <div class="empty-state" id="empty">
-      <div class="empty-state-icon">&#9744;</div>
-      <div class="empty-state-text">No tasks yet</div>
-      <div class="empty-state-hint">Try the demo to review a patch and run a real check. No API key needed.</div>
-    </div>
-  </div>
-
-  <!-- Strategies view -->
-  <div class="content hidden" id="view-strategies">
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Name</th><th>Description</th></tr></thead>
-        <tbody id="strategies-tbody"></tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<!-- New Task Dialog -->
-<div class="overlay" id="dialog-overlay">
-  <div class="dialog">
-    <div class="dialog-header">
-      <span class="dialog-title">New Task</span>
-      <button class="dialog-close" onclick="closeDialog()">&times;</button>
-    </div>
-    <div class="dialog-body">
-      <div class="form-group">
-        <label class="form-label">Name</label>
-        <input class="input" id="dlg-name" placeholder="my-task" style="width:100%">
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Strategy</label>
-          <select class="select" id="dlg-strategy" style="width:100%">
-            <option value="fix">fix</option>
-            <option value="optimize">optimize</option>
-            <option value="refactor">refactor</option>
-            <option value="generate">generate</option>
-            <option value="review">review</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Model</label>
-          <select class="select" id="dlg-model" style="width:100%">
-            <option value="codex">Codex CLI</option>
-            <option value="claude-code">Claude Code CLI</option>
-            <option selected value="deepseek-chat">deepseek-chat</option>
-            <option value="claude-sonnet-5">claude-sonnet-5</option>
-            <option value="gpt-4o">gpt-4o</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-group">
-        <label class="form-label">Target Path</label>
-        <input class="input" id="dlg-target" placeholder="./src" style="width:100%">
-      </div>
-      <div class="form-group">
-        <label class="form-label">Evaluation Command</label>
-        <input class="input" id="dlg-eval" placeholder="pytest" style="width:100%">
-        <div class="form-hint">Checks run before and after edits. Use trusted commands only. Docker requires a local sandbox image.</div>
-      </div>
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Max Rounds</label>
-          <input class="input" id="dlg-rounds" type="number" value="10" min="1" max="100" style="width:100%">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Threshold</label>
-          <input class="input" id="dlg-threshold" type="number" value="0.9" min="0" max="1" step="0.05" style="width:100%">
-        </div>
-      </div>
-      <label><input type="checkbox" id="dlg-sandbox"> Run checks in Docker (offline)</label>
-      <label><input type="checkbox" id="dlg-review"> Review each diff before writing</label>
-    </div>
-    <div class="dialog-footer">
-      <button class="btn btn-secondary" onclick="closeDialog()">Cancel</button>
-      <button class="btn btn-primary" onclick="createTask()">Create Task</button>
-    </div>
-  </div>
-</div>
-
-<!-- Toast container -->
-<div class="toast-container" id="toasts"></div>
-
-<script>
-const BASE = '';
-let eventSources = {};
-let selectedId = null;
-let refreshId = 0;
-let detailId = 0;
-let rendered = "";
-
-// ── Views ──────────────────────────────────────────
-
-function switchView(view) {
-  document.querySelectorAll('[data-view]').forEach(el => {
-    const active = el.dataset.view === view;
-    el.classList.toggle('active', active);
-    for (const prefix of ['view-', 'toolbar-']) document.getElementById(prefix + el.dataset.view).classList.toggle('hidden', !active);
-  });
-  if (view === 'strategies') loadStrategies();
-  if (view === 'workflows') workflowEditor.connect();
-  if (view === 'agents') workflowEditor.roles();
-  if (location.hash !== '#' + view) history.replaceState(null, '', '#' + view);
-}
-
-// ── Dialog ─────────────────────────────────────────
-
-function openDialog()  { document.getElementById('dialog-overlay').classList.add('open'); }
-function closeDialog() { document.getElementById('dialog-overlay').classList.remove('open'); }
-
-document.getElementById('dialog-overlay').addEventListener('click', function(e) {
-  if (e.target === this) closeDialog();
-});
-
-// ── Toast ──────────────────────────────────────────
-
-function toast(msg, type) {
-  type = type || 'info';
-  const container = document.getElementById('toasts');
-  const el = document.createElement('div');
-  el.className = 'toast ' + type;
-  el.textContent = msg;
-  container.appendChild(el);
-  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; }, 3000);
-  setTimeout(() => el.remove(), 3300);
-}
-
-// ── Data ───────────────────────────────────────────
-
-async function refresh() {
-  const version = ++refreshId;
-  try {
-    const res = await fetch(BASE + '/api/v1/loops');
-    if (!res.ok) throw new Error(res.statusText);
-    const loops = await res.json();
-    if (version !== refreshId) return;
-    const key = JSON.stringify(loops);
-    if (key !== rendered) {
-      rendered = key;
-      renderTable(loops);
-      if (selectedId) showDetail(selectedId);
-    }
-    document.getElementById('task-count').textContent = loops.length;
-  } catch(e) {
-    toast('Failed to load tasks', 'error');
-  }
-}
-
-async function runDemo() {
-  try {
-    const response = await fetch('/api/v1/demo', {method:'POST'});
-    if (!response.ok) throw new Error(response.statusText);
-    selectedId = (await response.json()).id;
-    await refresh();
-  } catch(e) { toast(e.message, 'error'); }
-}
-
-async function submitReview(loopId, id, approve, rework=false) {
-  const feedback = rework ? prompt('What should the agent change?')?.trim() : undefined;
-  if (rework && !feedback) return;
-  if (feedback?.length > 2000) return toast('Feedback is limited to 2000 characters','error');
-  try {
-    const response = await fetch('/api/v1/loops/' + loopId + '/review', {
-      method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({id, approve, feedback})
-    });
-    if (!response.ok) throw new Error('This edit is no longer awaiting approval.');
-    toast(rework ? 'Rework requested' : approve ? 'Approved. Applying changes…' : 'Rejected. No edit applied.', 'info');
-  } catch(e) { toast(e.message, 'error'); }
-  await refresh();
-}
-
-async function createTask() {
-  if (!document.getElementById('dlg-target').value.trim()) {
-    toast('Choose a target path', 'error');
-    return;
-  }
-  const body = {
-    config: {
-      name: document.getElementById('dlg-name').value || 'untitled',
-      strategy: document.getElementById('dlg-strategy').value,
-      target: { path: document.getElementById('dlg-target').value, language: 'python' },
-      constraints: {
-        max_rounds: parseInt(document.getElementById('dlg-rounds').value) || 10,
-        evaluation: document.getElementById('dlg-eval').value || 'pytest',
-        sandbox: document.getElementById('dlg-sandbox').checked,
-        require_approval: document.getElementById('dlg-review').checked,
-        threshold: parseFloat(document.getElementById('dlg-threshold').value || '0.9'),
-      },
-      llm_model: document.getElementById('dlg-model').value,
-    }
-  };
-
-  try {
-    const res = await fetch(BASE + '/api/v1/loops', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(await res.text());
-    const data = await res.json();
-    closeDialog();
-    toast('Task created', 'success');
-    selectedId = data.id;
-    refresh();
-  } catch(e) {
-    toast('Failed: ' + e.message, 'error');
-  }
-}
-
-async function loadStrategies() {
-  try {
-    const res = await fetch(BASE + '/api/v1/strategies');
-    const list = await res.json();
-    const tbody = document.getElementById('strategies-tbody');
-    tbody.innerHTML = list.map(s =>
-      '<tr><td style="font-weight:600">' + esc(s.name) + '</td><td>' + esc(s.description) + '</td></tr>'
-    ).join('');
-  } catch(e) {}
-}
-
-// ── SSE ────────────────────────────────────────────
-
-function listen(loopId) {
-  if (eventSources[loopId]) return;
-  const es = new EventSource(BASE + '/api/v1/loops/' + loopId + '/events');
-  es.addEventListener('approval_required', () => refresh());
-  es.addEventListener('round_end', () => refresh());
-  es.addEventListener('loop_done', () => { refresh(); es.close(); delete eventSources[loopId]; });
-  es.onerror = () => { es.close(); delete eventSources[loopId]; refresh(); };
-  eventSources[loopId] = es;
-}
-
-// ── Render ─────────────────────────────────────────
-
-function statusBadge(s) {
-  const cls = statusClass(s);
-  const label = {done:'Done',failed:'Failed',cancelled:'Cancelled',paused:'Paused',idle:'Idle'}[cls] || 'Running';
-  return '<span class="badge badge-' + cls + '"><span class="badge-dot"></span>' + label + '</span>';
-}
-
-function statusClass(s) {
-  const map = {done:'done',failed:'failed',cancelled:'cancelled',paused:'paused',idle:'idle'};
-  if (map[s]) return map[s];
-  if (['planning','acting','evaluating','deciding'].includes(s)) return 'running';
-  return 'running';
-}
-
-function scoreClass(v) { return v >= 0.8 ? 'good' : v >= 0.5 ? 'mid' : 'low'; }
-
-function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-
-function timeAgo(iso) {
-  if (!iso) return '';
-  const diff = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (diff < 60) return 'just now';
-  if (diff < 3600) return Math.floor(diff/60) + 'm ago';
-  if (diff < 86400) return Math.floor(diff/3600) + 'h ago';
-  return Math.floor(diff/86400) + 'd ago';
-}
-
-function formatDiff(diff) {
-  return '<pre>' + diff.split('\n').map(line => {
-    const cls = line.startsWith('+') && !line.startsWith('+++ ') ? 'diff-add'
-      : line.startsWith('-') && !line.startsWith('--- ') ? 'diff-remove' : '';
-    return cls ? '<span class="' + cls + '">' + esc(line) + '</span>' : esc(line) + '\n';
-  }).join('') + '</pre>';
-}
-
-function checkOutput(label, code, output) {
-  if (code == null) return '';
-  return '<strong>' + label + ' · exit ' + code + '</strong><pre>' + esc(output || '(no output)') + '</pre>';
-}
-
-function renderTable(loops) {
-  const tbody = document.getElementById('tbody');
-  const empty = document.getElementById('empty');
-  if (!loops.some(l => l.id === selectedId)) selectedId = null;
-  if (!loops.length) {
-    tbody.innerHTML = '';
-    empty.style.display = 'block';
-    return;
-  }
-  empty.style.display = 'none';
-
-  tbody.innerHTML = loops.map(l => {
-    const sel = selectedId === l.id ? ' selected' : '';
-    return '<tr id="row-' + l.id + '" class="' + sel + '">' +
-      '<td><span class="task-name" onclick="toggleDetail(\'' + l.id + '\')">' + esc(l.name) + '</span></td>' +
-      '<td>' + (l.status === 'awaiting_approval'
-        ? `<button class="btn btn-sm btn-review" onclick="toggleDetail('${l.id}')">Review diff</button>`
-        : statusBadge(l.status)) + '</td>' +
-      '<td>' + esc(l.strategy) + '</td>' +
-      '<td>' + l.current_round + '</td>' +
-      '<td><span class="score ' + scoreClass(l.best_score) + '">' + l.best_score.toFixed(2) + '</span></td>' +
-      '<td class="col-action"><span class="text-ellipsis" style="display:block;max-width:280px;color:var(--text-secondary)">' + esc(l.last_action || '—') + '</span></td>' +
-      '<td class="text-mono" style="color:var(--text-muted)">' + timeAgo(l.created_at) + '</td>' +
-    '</tr>';
-  }).join('');
-
-  loops.forEach(l => {
-    if (l.strategy !== 'workflow' && !['done','failed','cancelled'].includes(l.status)) listen(l.id);
-  });
-}
-
-async function toggleDetail(loopId) {
-  if (selectedId === loopId) {
-    const row = document.getElementById('detail-' + loopId);
-    if (row) row.remove();
-    document.getElementById('row-' + loopId).classList.remove('selected');
-    selectedId = null;
-    return;
-  }
-  // Remove previous
-  if (selectedId) {
-    const old = document.getElementById('detail-' + selectedId);
-    if (old) old.remove();
-    const oldRow = document.getElementById('row-' + selectedId);
-    if (oldRow) oldRow.classList.remove('selected');
-  }
-  selectedId = loopId;
-  document.getElementById('row-' + loopId).classList.add('selected');
-  await showDetail(loopId);
-}
-
-async function showDetail(loopId) {
-  const version = ++detailId;
-
-  try {
-    const res = await fetch(BASE + '/api/v1/loops/' + loopId);
-    if (!res.ok) throw new Error(res.statusText);
-    const loop = await res.json();
-    if (version !== detailId || selectedId !== loopId) return;
-    const rounds = loop.rounds || [];
-    const errors = loop.errors || [];
-
-    let html = '<div class="detail-panel">';
-
-    const demo = loop.config.llm_model === 'offline';
-    const command = demo ? 'python -I -B addition.py' : loop.config.constraints.evaluation;
-    const target = demo ? 'Temporary directory' : loop.config.target.path;
-    html += '<div class="run-info"><strong>' + esc(loop.config.llm_model) + '</strong>' +
-      (loop.config.constraints.sandbox ? '<span>Docker checks · offline</span>' : '') +
-      '<span>' + loop.total_tokens + ' tokens</span><code>' + esc(target) + '</code><code>' + esc(command) + '</code></div>';
-    if (loop.config.strategy === 'workflow') {
-      const meta = loop.config.metadata;
-      const progress = esc(String(meta.completed)) + '/' + esc(String(meta.step_count)) + ' steps passed';
-      const outcome = loop.status === 'awaiting_approval' ? (meta.web ? 'Awaiting your approval' : 'Confirm in the terminal')
-        : meta.published ? 'Applied to project' : loop.status === 'done' ? 'No changes needed'
-        : 'No changes applied';
-      html += '<div class="run-info"><strong>' + progress + '</strong><span>' + outcome + '</span>' +
-        '<code>' + esc(loop.id) + '</code>';
-      if (meta.resumed_from) html += '<span>Resumed from ' + esc(String(meta.resumed_from)) + '</span>';
-      if (!meta.blocked && loop.status === 'failed' && meta.completed < meta.step_count) {
-        html += '<span>Retry ' + esc(String(meta.current_step)) + ' with <code>--resume ' + esc(loop.id) + '</code></span>';
-        if (meta.workflow) html += `<button class="btn btn-sm btn-primary" onclick="workflowEditor.retry('${loop.id}')">Retry failed step</button>`;
-      }
-      html += '</div>';
-      if (meta.workflow) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.loadRun('${loop.id}')">Open in editor</button>`;
-      if (meta.web && ['acting','planning','evaluating'].includes(loop.status)) html += `<button class="btn btn-secondary btn-sm" onclick="workflowEditor.stop('${loop.id}')">Stop workflow</button>`;
-      if (meta.nodes) html += '<div class="dag-progress">' + Object.entries(meta.nodes).map(([name, status]) =>
-        '<span>' + esc(name) + ' · <strong>' + esc(status) + '</strong></span>').join('') + '</div>';
-      html += workflowEditor.evidence(meta,loop.id);
-      if (meta.final_diff && !loop.pending_review) html += '<details><summary>Final diff</summary>' + formatDiff(String(meta.final_diff)) + '</details>';
-    }
-    const review = loop.pending_review;
-    if (review) {
-      html += '<div class="review-controls"><strong>' + esc(review.goal) + '</strong>' +
-        (review.can_rework ? `<button class="btn btn-secondary" onclick="submitReview('${loopId}', '${review.id}', false, true)">Request rework</button>` : '') +
-        `<button class="btn btn-secondary" onclick="submitReview('${loopId}', '${review.id}', false)">Reject &amp; stop</button>` +
-        `<button class="btn btn-primary" onclick="submitReview('${loopId}', '${review.id}', true)">${loop.config.strategy === 'workflow' ? 'Apply to project' : 'Apply &amp; check'}</button></div>` +
-        (loop.config.strategy === 'workflow' ? '' : checkOutput('Before', review.baseline_exit_code, review.baseline_output)) + formatDiff(review.diff);
-    }
-
-    // Errors
-    if (errors.length) {
-      html += '<div style="margin-bottom:16px;padding:10px 14px;background:var(--red-bg);border:1px solid #fecaca;border-radius:var(--radius);font-size:12px;">';
-      html += '<strong style="color:var(--red)">Errors</strong>';
-      errors.forEach(e => { html += '<div style="color:var(--red);margin-top:4px;">' + esc(e) + '</div>'; });
-      html += '</div>';
-    }
-
-    // Rounds
-    if (rounds.length) {
-      html += '<div class="detail-rounds-title">Rounds</div>';
-      html += '<div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;">';
-      html += '<table><thead><tr><th>#</th><th>Plan</th><th>Score</th><th>Decision</th></tr></thead><tbody>';
-      rounds.forEach(r => {
-        html += '<tr>' +
-          '<td>' + r.round_number + '</td>' +
-          '<td>' + esc((r.plan || '').split('\n')[0].substring(0, 200)) + '</td>' +
-          '<td><span class="score ' + scoreClass(r.score) + '">' + r.score.toFixed(2) + '</span></td>' +
-          '<td>' + r.decision + '</td>' +
-        '</tr>';
-        if (r.diff || r.baseline_exit_code != null || r.exit_code != null || r.evaluation_output) {
-          html += '<tr><td colspan="4"><details' + (rounds.at(-1) === r ? ' open' : '') + '><summary>' +
-            esc(r.review || 'Check details') + ' · ' + r.tokens_used + ' tokens</summary>' +
-            checkOutput('Before', r.baseline_exit_code, r.baseline_output) +
-            (r.diff ? formatDiff(r.diff) : '') +
-            (r.exit_code == null && r.evaluation_output ? '<pre>' + esc(r.evaluation_output) + '</pre>'
-              : checkOutput(r.baseline_exit_code == null ? 'Check' : 'After', r.exit_code, r.evaluation_output)) +
-            '</details></td></tr>';
-        }
-        // Actions
-        if (r.actions && r.actions.length) {
-          html += '<tr><td colspan="4" style="padding-top:0;padding-bottom:12px;">';
-          r.actions.forEach(a => {
-            const iconCls = a.error ? 'err' : 'ok';
-            const icon = a.error ? '&#10007;' : '&#10003;';
-            html += '<div class="action-item">' +
-              '<span class="action-icon ' + iconCls + '">' + icon + '</span>' +
-              '<span class="action-desc">' + esc(a.description || '') + '</span>' +
-              '<span class="action-meta">' + (a.duration_ms ? (a.duration_ms + 'ms') : '') + '</span>' +
-            '</div>';
-          });
-          html += '</td></tr>';
-        }
-      });
-      html += '</tbody></table></div>';
-    } else if (!review) {
-      html += '<div class="detail-rounds-title">No rounds recorded</div>';
-    }
-
-    html += '</div>';
-
-    const detailRow = document.createElement('tr');
-    detailRow.id = 'detail-' + loopId;
-    detailRow.className = 'detail-row';
-    detailRow.innerHTML = '<td colspan="7">' + html + '</td>';
-    document.getElementById('row-' + loopId).after(detailRow);
-  } catch(e) {
-    toast('Failed to load details', 'error');
-  }
-}
-
-// ── Init ───────────────────────────────────────────
-refresh();
-setInterval(refresh, 5000);
-</script>
+</main>
+<div class="toast-container" id="toasts" role="status"></div>
+<script src="/assets/dashboard.js"></script>
+<script src="/assets/detail.js"></script>
+<script src="/assets/composer.js"></script>
 <script src="/assets/dag.js"></script>
 <script src="/assets/workflows.js"></script>
+<script>initDashboard()</script>
 </body>
 </html>

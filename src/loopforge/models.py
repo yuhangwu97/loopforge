@@ -169,6 +169,7 @@ class LoopSummary(BaseModel):
     best_score: float
     total_tokens: int
     last_action: str = ""
+    review_available: bool = False
     created_at: str
 
 

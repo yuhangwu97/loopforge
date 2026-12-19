@@ -8,7 +8,7 @@
 
 LoopForge 把检查命令、代码修改、复查和审批串成可重复执行的工作流。你可以让 Codex 修复失败测试，同时在另一条通道检查语法，合并后用 Docker 跑完整测试，再让 Claude Code 评审最终差异。最后由你决定是否写回项目。
 
-**[安装与试跑](#免-key-试跑) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
+**[安装与试跑](#免-key-试跑) · [创建网页任务](#在网页上创建任务) · [示例索引](#示例索引) · [DAG 画布](#dag-画布) · [多 Agent 协作](#多-agent-协作) · [MCP Server](#mcp-server) · [网页编辑器](#可视化工作流) · [模型接入](#codex-和-claude-code) · [YAML](#yaml-字段速查) · [分支并行](#条件分支和并行) · [Docker](#docker-检查沙箱) · [API](#api) · [排错](#常见问题)**
 
 ## 先选运行方式
 
@@ -18,12 +18,12 @@ LoopForge 把检查命令、代码修改、复查和审批串成可重复执行�
 | 看一次失败、审批和复查 | `loopforge demo` | 只修改临时示例，结束后清理 |
 | 对一个目录反复跑同一条测试命令 | [`loopforge run --review`](#运行自己的项目) | 每轮批准后直接写入，省略 `--review` 时自动写入 |
 | 在 Git 项目上编排多步检查和修复 | [`loopforge workflow`](#隔离工作流) | 在副本中运行，有差异才请求一次最终确认 |
-| 在浏览器里编辑、执行并查看记录 | [`loopforge serve`](#可视化工作流) | **New Task** 对应单任务，**Workflows** 对应隔离工作流 |
+| 在浏览器里编辑、执行并查看记录 | [`loopforge serve`](#可视化工作流) | **New task** 默认逐轮审批并直接写入目标，**Workflows** 对应隔离工作流 |
 | 让本地工具提交工作流、读取结果 | [REST API](#api) | 与对应的网页入口一致 |
 
 > 首次接入真实项目，建议使用 **Workflows**。检查命令可能在审批前执行。默认使用宿主机权限，仅运行可信的项目和 YAML。需要限制检查命令的文件访问和网络时，先配置 [Docker 检查沙箱](#docker-检查沙箱)。
 
-![LoopForge 任务详情，展示审批结果、代码差异和修改前后的检查](docs/dashboard.png)
+![LoopForge 工作台首页，可体验一次离线修复或使用自己的项目](docs/dashboard.png)
 
 ## 免 Key 试跑
 
@@ -44,9 +44,19 @@ loopforge demo
 2. 查看差异，确认 `return a - b` 将改为 `return a + b`。输入 `y` 并回车批准。直接回车会拒绝修改，任务以 `cancelled` 结束。
 3. 批准后应看到 `2 + 3 = 5` 和 `done · best 1.00 · 0 tokens`。临时目录会被清理，运行记录仍可查看。
 
-要在网页体验同一流程，运行 `loopforge serve`，打开 [Dashboard](http://127.0.0.1:8848)，点击 **Try demo → Review diff → Apply & check**。点击 **Reject & stop** 可拒绝。
+要在网页体验同一流程，运行 `loopforge serve`，打开 [Dashboard](http://127.0.0.1:8848)，点击 **Try demo**。进入任务后核对初检结果和补丁，点击 **Apply & check** 查看复查结果，或点击 **Reject & stop** 拒绝。
+
+![离线演示的审批页，左边是初检结果和差异，右边是运行环境与目标](docs/review.png)
 
 > 后续命令默认从 LoopForge 仓库根目录执行。新开终端时重新激活虚拟环境。`examples/` 下的路径相对于启动目录，`--target` 指向要检查的项目，检查命令在目标目录或其副本内执行。
+
+## 在网页上创建任务
+
+1. 运行 `loopforge doctor`，或打开 [Environment](http://127.0.0.1:8848/#environment) 查看默认模型、本地命令与 API Key 配置状态。只检查当前进程能看到的配置，不验证 CLI 登录、模型调用权限、Docker 镜像或其他机器的 Worker。修改启动环境后请重启服务。
+2. 从 [Tasks](http://127.0.0.1:8848/#tasks) 点击 **New task**，或在 [Strategies](http://127.0.0.1:8848/#strategies) 选择策略。填写服务所在机器能访问的路径、执行器和可信检查命令。想先熟悉流程，可以选 `fix`，在安装了 Python 的环境中用 `python --version` 检查，首次检查通过就不会请求模型。
+3. 点击 **Check setup**，查看路径、策略、模型配置和 Docker CLI 的检查结果。预检不执行命令、不创建任务。更改字段后需再次预检。缺少模型时，`fix` 只能在初检通过时完成，初检失败后仍需模型生成修复。
+4. 点击 **Start task** 才会创建任务。网页默认勾选 **Review each diff before writing**。检查命令在审批前就会执行，批准后补丁直接写入原文件。取消勾选将自动写入。要先在副本中跑完整流程，再一次性批准写回，请用 [Workflows](#可视化工作流)。
+5. 在任务列表按 `/` 搜索名称、ID 或最近动作，可叠加策略和状态筛选。点 **Needs review** 查看待审批任务。可在当前服务审批的行显示 **Review diff**，终端发起的审批请回原终端处理。任务详情链接可收藏，重新加载后仍能按 ID 找到记录。
 
 ## 示例索引
 
@@ -708,6 +718,8 @@ PY
 | Method | Path | 说明 |
 |--------|------|------|
 | `GET` | `/`、`/health`、`/docs` | Dashboard、健康检查、交互式文档 |
+| `GET` | `/api/v1/environment` | 版本、默认模型、Git 和 Docker CLI 可见性、`runners` 与 `api_keys` 布尔状态，不返回密钥 |
+| `POST` | `/api/v1/loops/preflight` | 请求体同创建任务。返回 `errors`、`warnings` 字符串数组，结构校验失败返回 422。直接调用创建接口不会自动执行预检 |
 | `GET` | `/api/v1/workflows/runners` | 检查是否找到两个 CLI |
 | `POST` | `/api/v1/workflows/import` | 解析并验证 `yaml_text` |
 | `POST` | `/api/v1/workflows/validate` | 校验工作流 JSON 并输出 YAML |
@@ -715,7 +727,7 @@ PY
 | `POST` | `/api/v1/demo` | 创建免 Key 演示 |
 | `POST` | `/api/v1/loops` | 创建任务 |
 | `POST` | `/api/v1/loops/{id}/review` | 批准或拒绝当前补丁 |
-| `GET` | `/api/v1/loops` | 任务列表，可传 `?status=failed` 过滤 |
+| `GET` | `/api/v1/loops` | 任务列表，可传 `?status=failed` 过滤。`review_available` 表示当前服务持有等待审批的补丁 |
 | `GET` | `/api/v1/loops/{id}` | 任务详情（含每轮记录） |
 | `POST` | `/api/v1/loops/{id}/pause` | 请求在下一轮或下一顶层步骤前暂停 |
 | `POST` | `/api/v1/loops/{id}/resume` | 恢复暂停的任务，失败续跑请用工作流的 `resume` 字段 |
@@ -790,6 +802,7 @@ my-strategy = "my_package.strategies:MyStrategy"
 src/loopforge/
 ├── main.py              CLI 入口
 ├── server.py            FastAPI 服务 + Dashboard 路由
+├── readiness.py         运行环境检查和单任务预检
 ├── engine.py            核心循环引擎、审批与回滚
 ├── demo.py              离线示例
 ├── dag.py               依赖校验、拓扑排序与并发调度
@@ -806,6 +819,11 @@ src/loopforge/
 ├── db.py                SQLite 持久化层
 ├── dashboard/
 │   ├── index.html       Web 管理界面
+│   ├── dashboard.js     导航、任务筛选、环境与策略
+│   ├── dashboard.css    工作台与任务详情样式
+│   ├── composer.js      新建任务与运行前确认
+│   ├── composer.css     任务表单样式
+│   ├── detail.js        审批、差异和每轮记录
 │   ├── dag.js           节点布局、连线、缩放和平移
 │   ├── dag.css          画布和节点样式
 │   ├── workflows.js     可视化编辑器和工作流请求

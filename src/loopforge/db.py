@@ -151,7 +151,8 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
     """List loops, optionally filtered by status."""
     with get_conn() as conn:
         query = """
-            SELECT id, name, config_json, status, current_round, best_score, total_tokens,
+            SELECT id, name, COALESCE(json_extract(config_json, '$.strategy'), 'fix') AS strategy,
+                   status, current_round, best_score, total_tokens,
                    created_at, COALESCE(
                        json_extract(errors_json, '$[#-1]'),
                        json_extract(rounds_json, '$[#-1].actions[#-1].description'),
@@ -170,7 +171,7 @@ def list_loops(status: str | None = None) -> list[dict[str, Any]]:
                 "id": r["id"],
                 "name": r["name"],
                 "last_action": r["last_action"][:240],
-                "strategy": LoopConfig.model_validate_json(r["config_json"]).strategy,
+                "strategy": r["strategy"],
                 "status": r["status"],
                 "current_round": r["current_round"],
                 "best_score": r["best_score"],

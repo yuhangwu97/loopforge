@@ -16,6 +16,30 @@ console = Console()
 
 
 @app.command()
+def doctor():
+    """Check local tools and model configuration without running a task."""
+    from loopforge.llm.client import model_provider
+    from loopforge.readiness import API_KEYS, environment
+
+    env = environment()
+    typer.echo(f"LoopForge v{env.version}")
+    typer.echo(f"Default model: {env.default_model or 'check LOOPFORGE_MODEL'}")
+    typer.echo("Commands")
+    for name, found in {"git": env.git, "docker": env.docker, **env.runners}.items():
+        typer.echo(f"  {name:<20} {'found' if found else 'missing'}")
+    typer.echo("API keys")
+    for name, present in env.api_keys.items():
+        typer.echo(f"  {API_KEYS[name]:<20} {'configured' if present else 'unset'}")
+    default = model_provider(env.default_model)
+    if default and default in env.api_keys and not env.api_keys[default]:
+        typer.echo(f"For the default model, set {API_KEYS[default]} or change LOOPFORGE_MODEL.")
+    elif default and default in env.runners and not env.runners[default]:
+        typer.echo(f"For the default model, install {default} or change LOOPFORGE_MODEL.")
+    typer.echo("Local checks only. CLI logins, API access and Docker images are unverified.")
+    typer.echo("Try loopforge demo without a model, API key or Docker.")
+
+
+@app.command()
 def serve(
     host: str = "127.0.0.1",
     port: int = 8848,

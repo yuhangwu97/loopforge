@@ -1,0 +1,73 @@
+#task-composer {
+  --composer-line: #e4e5ec;
+  margin: auto;
+  padding: 0;
+  width: min(560px, 100vw - 24px);
+  max-width: none;
+  max-height: none;
+  border: 1px solid var(--composer-line);
+  border-radius: 14px;
+  color: #202132;
+  background: #fff;
+  box-shadow: 0 24px 70px #16192b38;
+}
+#task-composer::backdrop { background: #15162966; }
+#task-composer form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+}
+#task-composer :is(header, footer) { display: flex; gap: 10px; align-items: center; padding: 14px 24px; }
+#task-composer header { justify-content: space-between; border-bottom: 1px solid var(--composer-line); }
+#task-composer h2 { font: 650 18px/1.4 var(--font); letter-spacing: -.4px; margin: 0; }
+#task-composer header button { padding: 6px; margin-right: -6px; }
+#task-composer footer { justify-content: flex-end; border-top: 1px solid var(--composer-line); }
+#task-composer footer button { min-height: 36px; }
+.composer-body { overflow-y: auto; overscroll-behavior: contain; padding: 20px 24px; }
+#task-composer fieldset { display: grid; min-width: 0; gap: 16px; padding: 0; border: 0; margin: 0; }
+#task-composer fieldset:disabled { opacity: .66; }
+.composer-row { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+#task-composer :is(label, summary) { min-width: 0; font: 550 13px/1.45 var(--font); }
+#task-composer :is(p, span) { font: 400 12px/1.5 var(--font); color: #626577; }
+#task-composer fieldset > p { margin: -10px 0 0; }
+#task-composer :is(.input, .select) {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  height: 37px;
+  padding: 0 10px;
+  border: 1px solid #d8dae4;
+  border-radius: 7px;
+  font: 400 13px var(--font);
+}
+#task-composer :is(.input, .select):focus { border-color: #5b50db; box-shadow: 0 0 0 3px #5b50db1a; }
+#task-composer :is(#dlg-eval, #dlg-target, #dlg-custom) { font: 12px var(--mono); }
+#task-composer summary { cursor: pointer; padding-block: 2px; }
+#dlg-limits { float: right; }
+#task-composer details .composer-row { margin-top: 12px; }
+.composer-options { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--composer-line); }
+.composer-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.composer-options input { margin: 0; width: 15px; height: 15px; accent-color: #5b50db; }
+#dlg-impact { margin: 0; }
+#task-composer .composer-risk { color: #9b4516; }
+#dlg-result {
+  background: #ebfaf3;
+  color: #12684a;
+  font: 500 13px/1.5 var(--font);
+  padding: 12px 14px;
+  margin-top: 16px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#dlg-result[data-kind="error"] { color: #ab2639; background: #fff0f2; }
+#dlg-result[data-kind="warning"] { color: #894318; background: #fff5e2; }
+#dlg-result[data-kind="warning"]::first-line { font-weight: 650; }
+
+@media (max-width: 540px) {
+  #task-composer :is(header, footer, .composer-body) { padding: 14px 16px; }
+  #task-composer fieldset > .composer-row { grid-template-columns: minmax(0,1fr); }
+  #task-composer :is(.input, .select, #dlg-eval, #dlg-target, #dlg-custom) { font-size: 16px; height: 42px; }
+  #task-composer footer button { min-height: 42px; }
+}
