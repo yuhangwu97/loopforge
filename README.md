@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/site/loopforge.svg" width="100%" alt="LoopForge · AI 写代码，你把关每次交付。">
+  <a href="https://yuhangwu97.github.io/loopforge/"><img src="docs/site/loopforge.svg" width="100%" alt="LoopForge · AI 写代码，你把关每次交付。"></a>
 </p>
 
 <p align="center">
@@ -8,7 +8,8 @@
 </p>
 
 <p align="center">
-  <a href="#免-key-试跑"><strong>本机试跑</strong></a>　·　
+  <a href="https://yuhangwu97.github.io/loopforge/"><strong>在线体验 · Live demo</strong></a>　·　
+  <a href="#免-key-试跑">本机试跑</a>　·　
   <a href="docs/guide.zh-CN.md">使用手册</a>　·　
   <a href="examples">工作流示例</a>　·　
   <a href="docs/guide.zh-CN.md#mcp-server">MCP</a>　·　
@@ -25,7 +26,9 @@ LoopForge 把 Codex、Claude Code 和你已有的 Git 仓库接在一起。工�
 
 ## 免 Key 试跑
 
-需要 Git 和 Python 3.10+。在 macOS 或 Linux 终端执行以下命令。演示无需配置模型、Docker 或 Redis。
+想先看看审批怎么用？[在网页里试一次批准或拒绝](https://yuhangwu97.github.io/loopforge/#demo)。这是模拟演示，不会改动你的文件。
+
+要在本机看一次真实的文件修改，准备好 Git 和 Python 3.10+，在 macOS 或 Linux 终端执行以下命令。无需配置模型、Docker 或 Redis。
 
 ```bash
 git clone https://github.com/yuhangwu97/loopforge.git
